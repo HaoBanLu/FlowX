@@ -1,0 +1,20 @@
+---
+description: PostgreSQL, ClickHouse, Valkey, Kafka, and migration constraints
+globs:
+  - "backend/migrations/**/*.sql"
+  - "backend/**/*.sql"
+  - "backend/**/*sqlc*.yaml"
+  - "backend/**/*sqlc*.yml"
+alwaysApply: false
+---
+
+- PostgreSQL is the business source of truth; ClickHouse stores append-heavy analytics; Valkey stores recoverable hot state; Kafka is the durable event stream.
+- Goose migrations are the single source for PostgreSQL and ClickHouse schema initialization and upgrades. Do not add a separate `init.sql` and never use production AutoMigrate.
+- Every table, column, index, constraint, materialized view, or required reference-data change must add a new migration in the matching database directory. PostgreSQL and ClickHouse version sequences are independent.
+- Never edit, rename, delete, or reuse a migration version after it has entered a shared environment. Fix mistakes with a new forward migration.
+- Use `timestamptz` in PostgreSQL and `DateTime64(3, 'UTC')` in ClickHouse.
+- Use exact decimal database types for money; never use floating point for billing values.
+- Kafka consumer processing is at least once. Consumers must tolerate replay by `event_id` or a documented business key; producer failures must be observable.
+- Store state changes as append-only events where audit history matters.
+- Database changes require forward migrations, rollback or recovery notes, indexes justified by actual queries, and verification queries.
+- Before completing a database change, verify both paths: upgrade the current development database and run every migration against a new empty database. Update `docs/database-design.md` when the persisted model or migration procedure changes.

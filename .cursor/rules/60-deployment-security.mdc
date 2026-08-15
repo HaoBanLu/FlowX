@@ -1,0 +1,17 @@
+---
+description: Docker, configuration, observability, and secret-handling rules
+globs:
+  - "deploy/**/*"
+  - "**/Dockerfile*"
+  - "**/compose*.yml"
+  - "**/compose*.yaml"
+  - "**/.env.example"
+alwaysApply: false
+---
+
+- Development uses Docker Compose with Compose Watch, Air for Go reload, and Vite HMR for the frontend.
+- Production images must be multi-stage, immutable, non-root, health-checked, and free of source mounts.
+- Keep secrets out of images, committed environment files, logs, fixtures, URLs, and error responses.
+- `.env.example` may contain only safe placeholders and must be updated when environment variables change.
+- Do not persist raw IPs in analytics; use keyed pseudonymous identifiers. Encrypt stored secrets, mask sensitive fields, and restrict trusted proxy handling explicitly.
+- Operational changes must include health checks, observable failure signals, and a rollback or recovery path.

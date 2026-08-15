@@ -1,0 +1,15 @@
+---
+description: Product, architecture, API, database, and progress documentation rules
+globs:
+  - "docs/**/*.md"
+  - "README.md"
+  - "TODO.md"
+alwaysApply: false
+---
+
+- Write product documents, runbooks, UI labels, and progress notes in Simplified Chinese.
+- Keep documents practical and limited to the current MVP; separate future ideas instead of presenting them as committed scope.
+- Update the affected API, event, database, security, deployment, or test document in the same change as behavior.
+- `TODO.md` is the only progress ledger. Preserve current release task IDs and use only `TODO`, `DOING`, `BLOCKED`, or `DONE`.
+- Do not claim a file, contract, test, command, or deployment exists until it actually exists and has been checked.
+- Keep links relative, headings clear, code blocks closed, and terminology consistent across documents.

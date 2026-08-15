@@ -1,0 +1,16 @@
+---
+description: Testing and verification requirements for implementation changes
+globs:
+  - "backend/**/*_test.go"
+  - "frontend/**/*.spec.ts"
+  - "frontend/**/*.test.ts"
+  - "deploy/tests/**/*"
+alwaysApply: false
+---
+
+- Prefer deterministic fixtures and table-driven tests.
+- Rule-engine changes require table-driven cases for matching, filtering, selection, fallback, and invalid configuration.
+- Hot-path changes require allocation and latency benchmarks, or a documented reason benchmarks are unnecessary.
+- Authorization, idempotency, concurrency, retry, and failure-degradation paths require explicit tests.
+- Do not weaken tests, validation, authorization, audit logging, or production behavior merely to make a test pass.
+- Verify the smallest affected scope first, then run the relevant service or frontend suite.

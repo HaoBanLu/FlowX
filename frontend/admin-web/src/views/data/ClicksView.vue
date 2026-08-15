@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { api } from '../../api/client'
+import CopyText from '../../components/CopyText.vue'
+import PageHeader from '../../components/PageHeader.vue'
+import { formatTime } from '../../utils/format'
+const items = ref<any[]>([]),
+  loading = ref(false),
+  drawer = ref(false),
+  selected = ref<any>({})
+const filter = reactive({ keyword: '', device: '', minRisk: 0 })
+const visible = computed(() =>
+  items.value.filter(
+    (item) =>
+      (!filter.keyword || JSON.stringify(item).toLowerCase().includes(filter.keyword.toLowerCase())) &&
+      (!filter.device || item.device === filter.device) &&
+      Number(item.risk_score || 0) >= filter.minRisk
+  )
+)
+async function load() {
+  loading.value = true
+  try {
+    items.value = (await api.get('/reports/clicks')).data.data || []
+  } finally {
+    loading.value = false
+  }
+}
+async function inspect(row: any) {
+  selected.value = row
+  try {
+    selected.value = (await api.get(`/trace/${row.click_id}`)).data.data || row
+  } catch {
+    /* retain summary when trace is not available */
+  }
+  drawer.value = true
+}
+onMounted(load)
+</script>
+<template>
+  <div>
+    <PageHeader title="点击明细" description="查询入口、设备、风险与完整事件链"
+      ><el-button @click="load">刷新</el-button></PageHeader
+    ><el-card class="page-card"
+      ><el-form inline
+        ><el-form-item label="关键词"
+          ><el-input
+            v-model="filter.keyword"
+            clearable
+            placeholder="点击编号、渠道、推广活动或渠道参数" /></el-form-item
+        ><el-form-item label="设备"
+          ><el-select v-model="filter.device" clearable
+            ><el-option label="桌面端" value="desktop" /><el-option
+              label="移动端"
+              value="mobile" /></el-select></el-form-item
+        ><el-form-item label="最低风险分"
+          ><el-input-number v-model="filter.minRisk" :min="0" :max="100" /></el-form-item></el-form
+      ><el-table v-loading="loading" :data="visible" @row-click="inspect"
+        ><el-table-column label="时间" width="180"
+          ><template #default="scope">{{ formatTime(scope.row.occurred_at) }}</template></el-table-column
+        ><el-table-column label="点击编号" min-width="230"
+          ><template #default="scope"><CopyText :text="scope.row.click_id" /></template></el-table-column
+        ><el-table-column
+          prop="channel_id"
+          label="渠道"
+          min-width="170"
+          show-overflow-tooltip /><el-table-column
+          prop="offer_id"
+          label="推广活动"
+          min-width="170"
+          show-overflow-tooltip /><el-table-column prop="device" label="设备" width="100" /><el-table-column
+          prop="browser"
+          label="浏览器"
+          width="120" /><el-table-column prop="sub1" label="渠道参数" width="140" /><el-table-column
+          label="风险分"
+          width="100"
+          fixed="right"
+          ><template #default="scope"
+            ><el-tag
+              :type="
+                scope.row.risk_score >= 70 ? 'danger' : scope.row.risk_score >= 40 ? 'warning' : 'success'
+              "
+              >{{ scope.row.risk_score || 0 }}</el-tag
+            ></template
+          ></el-table-column
+        ><template #empty><el-empty description="暂无点击数据" /></template></el-table></el-card
+    ><el-drawer v-model="drawer" title="完整点击链路" size="min(680px, 100%)"
+      ><el-descriptions :column="1" border
+        ><el-descriptions-item v-for="(value, key) in selected" :key="key" :label="String(key)">
+          <pre>{{ typeof value === 'object' ? JSON.stringify(value, null, 2) : value }}</pre>
+        </el-descriptions-item></el-descriptions
+      ></el-drawer
+    >
+  </div>
+</template>
+<style scoped>
+pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: inherit;
+}
+</style>

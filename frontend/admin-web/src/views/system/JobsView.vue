@@ -1,0 +1,77 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
+import { api } from '../../api/client'
+import PageHeader from '../../components/PageHeader.vue'
+import StatusTag from '../../components/StatusTag.vue'
+import { formatTime } from '../../utils/format'
+import { displayLabel } from '../../utils/display'
+const items = ref<any[]>([]),
+  loading = ref(false),
+  status = ref('')
+const visible = computed(() => items.value.filter((x) => !status.value || x.status === status.value))
+async function load() {
+  loading.value = true
+  try {
+    items.value = (await api.get('/jobs')).data.data || []
+  } finally {
+    loading.value = false
+  }
+}
+async function cancel(id: string) {
+  await ElMessageBox.confirm('确认取消这个排队任务？', '取消任务', { type: 'warning' })
+  await api.post(`/jobs/${id}/cancel`)
+  await load()
+}
+async function download(v: any) {
+  const r = await api.get(`/jobs/${v.id}/download`, { responseType: 'blob' })
+  const u = URL.createObjectURL(r.data),
+    a = document.createElement('a')
+  a.href = u
+  a.download = `flowx-job-${v.id}.csv`
+  a.click()
+  URL.revokeObjectURL(u)
+}
+onMounted(load)
+</script>
+<template>
+  <div>
+    <PageHeader title="任务中心" description="查看批量处理、导出和后台任务执行进度"
+      ><el-select v-model="status" clearable placeholder="全部状态" style="width: 140px"
+        ><el-option label="排队中" value="queued" /><el-option label="执行中" value="running" /><el-option
+          label="成功"
+          value="succeeded" /><el-option label="失败" value="failed" /></el-select
+      ><el-button :loading="loading" @click="load">刷新</el-button></PageHeader
+    ><el-card class="page-card"
+      ><el-table v-loading="loading" :data="visible"
+        ><el-table-column label="任务类型" min-width="180"
+          ><template #default="s">{{ displayLabel(s.row.job_type) }}</template></el-table-column
+        ><el-table-column label="状态" width="110"
+          ><template #default="s"><StatusTag :value="s.row.status" /></template></el-table-column
+        ><el-table-column label="进度" min-width="210"
+          ><template #default="s"
+            ><el-progress
+              :percentage="
+                s.row.total_count
+                  ? Math.round(((s.row.success_count + s.row.failed_count) * 100) / s.row.total_count)
+                  : 0
+              "
+              :status="
+                s.row.status === 'failed' ? 'exception' : s.row.status === 'succeeded' ? 'success' : undefined
+              " /></template></el-table-column
+        ><el-table-column prop="success_count" label="成功" width="90" /><el-table-column
+          prop="failed_count"
+          label="失败"
+          width="90" /><el-table-column label="更新时间" width="180"
+          ><template #default="s">{{ formatTime(s.row.updated_at) }}</template></el-table-column
+        ><el-table-column label="操作" width="120" fixed="right"
+          ><template #default="s"
+            ><el-button link :disabled="s.row.status !== 'queued'" @click="cancel(s.row.id)">取消</el-button
+            ><el-button link type="primary" :disabled="s.row.status !== 'succeeded'" @click="download(s.row)"
+              >结果</el-button
+            ></template
+          ></el-table-column
+        ><template #empty><el-empty description="暂无后台任务" /></template></el-table
+    ></el-card>
+  </div>
+</template>

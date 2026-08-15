@@ -1,0 +1,16 @@
+---
+description: Vue management frontend structure and quality rules
+globs:
+  - "frontend/**/*.vue"
+  - "frontend/**/*.ts"
+  - "frontend/**/*.tsx"
+  - "frontend/**/package.json"
+alwaysApply: false
+---
+
+- Use Vue 3, TypeScript, Vite, Element Plus and the existing FlowX admin layout.
+- Keep all browser applications under `frontend/`; the management application belongs in `frontend/admin-web/`.
+- Organize by business module and reuse the existing layout, dynamic menu, table, form and theme components.
+- Do not duplicate backend business rules in the browser; keep request/response types next to the shared API client until contract generation is adopted.
+- User-visible text uses Simplified Chinese; stable enum values and identifiers remain lowercase English.
+- Frontend changes must pass formatting, lint, TypeScript checking, focused tests, and a production build.

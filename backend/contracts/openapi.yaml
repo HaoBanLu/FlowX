@@ -1,0 +1,50 @@
+openapi: 3.1.0
+info: {title: FlowX Control API, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{bearerAuth: []}]
+paths:
+  /auth/login:
+    post: {security: [], responses: {'200': {description: Login succeeded}, '401': {description: Invalid credentials}}}
+  /advertisers: {get: {responses: {'200': {description: Advertisers}}}, post: {responses: {'201': {description: Created}}}}
+  /channels: {get: {responses: {'200': {description: Channels}}}, post: {responses: {'201': {description: Created}}}}
+  /offers: {get: {responses: {'200': {description: Offers}}}, post: {responses: {'201': {description: Created}}}}
+  /offers/{id}/destinations: {get: {responses: {'200': {description: Destinations}}}, post: {responses: {'201': {description: Created}}}}
+  /domain-endpoints: {get: {responses: {'200': {description: Domain endpoints}}}, post: {responses: {'201': {description: Created}}}}
+  /links: {get: {responses: {'200': {description: Links}}}, post: {responses: {'201': {description: Link created}}}}
+  /links/batch: {post: {responses: {'202': {description: Batch accepted}, '409': {description: Idempotency conflict}}}}
+  /links/batch-update: {post: {responses: {'202': {description: Batch update accepted}}}}
+  /jobs: {get: {responses: {'200': {description: Async jobs}}}}
+  /jobs/{id}/download: {get: {responses: {'200': {description: CSV result}, '409': {description: Result not ready}}}}
+  /rule-sets: {get: {responses: {'200': {description: Rule sets}}}, post: {responses: {'201': {description: Rule set created}}}}
+  /rule-sets/test: {post: {responses: {'200': {description: Side-effect-free rule result}}}}
+  /optimizer/rule-sets/{id}/suggest: {get: {responses: {'200': {description: Explainable weight recommendation}}}}
+  /events/conversions: {post: {security: [], responses: {'200': {description: Idempotent conversion result}, '401': {description: Invalid signature}, '202': {description: Attribution pending}}}}
+  /conversions: {get: {responses: {'200': {description: Conversions}}}}
+  /postback-templates: {get: {responses: {'200': {description: Postback templates}}}, post: {responses: {'201': {description: Created}}}}
+  /postback-deliveries: {get: {responses: {'200': {description: Postback deliveries}}}}
+  /reports/overview: {get: {responses: {'200': {description: Overview}}}}
+  /reports/trends:
+    get:
+      parameters:
+        - {in: query, name: range, schema: {type: string, enum: [24h, 7d, 30d], default: 24h}}
+        - {in: query, name: interval, schema: {type: string, enum: [hour], default: hour}}
+      responses: {'200': {description: Hourly traffic, conversion and profit trend}}
+  /reports/clicks: {get: {responses: {'200': {description: Click rows}}}}
+  /trace/{click_id}: {get: {responses: {'200': {description: Click event chain}}}}
+  /exports: {get: {responses: {'200': {description: Export jobs}}}, post: {responses: {'202': {description: Export queued}}}}
+  /exports/{id}/download: {get: {responses: {'200': {description: CSV export}, '409': {description: Export not ready}}}}
+  /backups: {get: {responses: {'200': {description: Backup sets}}}, post: {responses: {'202': {description: Backup queued}}}}
+  /backups/upload: {post: {responses: {'201': {description: Backup queued for validation}}}}
+  /backups/{id}/download: {get: {responses: {'200': {description: Verified PostgreSQL dump}}}}
+  /restores: {get: {responses: {'200': {description: Restore jobs}}}, post: {responses: {'201': {description: Restore requested}}}}
+  /restores/{id}/approve: {post: {responses: {'200': {description: Approved by a different administrator}, '409': {description: Invalid state or self approval}}}}
+  /risk-lists: {get: {responses: {'200': {description: Risk lists}}}, post: {responses: {'201': {description: Created}}}}
+  /privacy/deletions: {get: {responses: {'200': {description: Deletion requests}}}, post: {responses: {'201': {description: Deletion queued}}}}
+  /users: {get: {responses: {'200': {description: Users}}}, post: {responses: {'201': {description: Created}}}}
+  /users/{id}: {patch: {responses: {'200': {description: Updated}, '409': {description: Self role change or duplicate username}}}, delete: {responses: {'200': {description: Deleted}, '409': {description: Self deletion or user is referenced}}}}
+  /users/{id}/status: {post: {responses: {'200': {description: Status updated}, '409': {description: Cannot disable current user}}}}
+  /audit-logs: {get: {responses: {'200': {description: Audit records}}}}
+  /system/status: {get: {responses: {'200': {description: Dependency status}}}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}

@@ -1,0 +1,235 @@
+name: flowx-dev
+
+x-backend: &backend
+  build:
+    context: ..
+    dockerfile: backend/build/dev.Dockerfile
+  working_dir: /workspace/backend
+  volumes:
+    - ../backend:/workspace/backend
+    - backend_go_mod:/go/pkg/mod
+    - backend_go_build:/root/.cache/go-build
+  environment:
+    FLOWX_ENV: development
+  restart: unless-stopped
+  develop:
+    watch:
+      - action: sync
+        path: ../backend
+        target: /workspace/backend
+        ignore: [tmp/]
+
+services:
+  control-api:
+    <<: *backend
+    environment:
+      FLOWX_ENV: development
+      FLOWX_CMD: cmd/control-api
+      FLOWX_POSTGRES_DSN: ${FLOWX_POSTGRES_DSN}
+      FLOWX_JWT_SECRET: ${FLOWX_JWT_SECRET}
+      FLOWX_DATA_KEY: ${FLOWX_DATA_KEY}
+      FLOWX_JWT_ISSUER: ${FLOWX_JWT_ISSUER:-flowx}
+      FLOWX_BOOTSTRAP_ADMIN_PASSWORD: ${FLOWX_BOOTSTRAP_ADMIN_PASSWORD}
+      FLOWX_VALKEY_ADDR: valkey:6379
+      FLOWX_KAFKA_BROKERS: kafka:9092
+      FLOWX_CLICKHOUSE_DSN: ${FLOWX_CLICKHOUSE_DSN}
+      FLOWX_BACKUP_DIR: /backups
+      FLOWX_EXPORT_DIR: /exports
+    volumes:
+      - ../backend:/workspace/backend
+      - backend_go_mod:/go/pkg/mod
+      - backend_go_build:/root/.cache/go-build
+      - backup_data:/backups
+      - export_data:/exports
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+
+  traffic-gateway:
+    <<: *backend
+    environment:
+      FLOWX_ENV: development
+      FLOWX_CMD: cmd/traffic-gateway
+      FLOWX_POSTGRES_DSN: ${FLOWX_POSTGRES_DSN}
+      FLOWX_VALKEY_ADDR: valkey:6379
+      FLOWX_KAFKA_BROKERS: kafka:9092
+      FLOWX_PRIVACY_SALT: ${FLOWX_PRIVACY_SALT}
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  event-worker:
+    <<: *backend
+    environment:
+      FLOWX_ENV: development
+      FLOWX_CMD: cmd/event-worker
+      FLOWX_KAFKA_BROKERS: kafka:9092
+      FLOWX_CLICKHOUSE_DSN: ${FLOWX_CLICKHOUSE_DSN}
+    depends_on:
+      kafka: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+
+  migrator:
+    build:
+      context: ..
+      dockerfile: backend/build/migrator.Dockerfile
+    environment:
+      FLOWX_POSTGRES_DSN: ${FLOWX_POSTGRES_DSN}
+      FLOWX_CLICKHOUSE_DSN: ${FLOWX_CLICKHOUSE_DSN}
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    profiles: [tools]
+
+  backup-worker:
+    image: postgres:18-alpine
+    entrypoint: [/usr/local/bin/backup-worker]
+    environment:
+      FLOWX_ENV: development
+      FLOWX_POSTGRES_DSN: ${FLOWX_POSTGRES_DSN}
+      FLOWX_BACKUP_DIR: /backups
+    volumes:
+      - backup_data:/backups
+      - ../backend/tmp/backup-worker:/usr/local/bin/backup-worker:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+  admin-web:
+    image: node:24-alpine
+    working_dir: /workspace
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev"
+    volumes:
+      - ../frontend/admin-web:/workspace
+      - admin_node_modules:/workspace/node_modules
+    restart: unless-stopped
+    develop:
+      watch:
+        - action: sync
+          path: ../frontend/admin-web
+          target: /workspace
+          ignore: [node_modules/, dist/]
+        - action: rebuild
+          path: ../frontend/admin-web/pnpm-lock.yaml
+
+  nginx:
+    image: nginx:1.29-alpine
+    ports:
+      - "${FLOWX_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [control-api, traffic-gateway, admin-web]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=15d]
+    volumes: [./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro, prometheus_data:/prometheus]
+    ports: ["19090:9090"]
+    profiles: [ops]
+  grafana:
+    image: grafana/grafana:12.3.0
+    environment: {GF_SECURITY_ADMIN_PASSWORD: "${FLOWX_GRAFANA_ADMIN_PASSWORD:-change-me-local-only}"}
+    volumes: [grafana_data:/var/lib/grafana]
+    ports: ["13000:3000"]
+    profiles: [ops]
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${FLOWX_POSTGRES_DB:-flowx}
+      POSTGRES_USER: ${FLOWX_POSTGRES_USER:-flowx}
+      POSTGRES_PASSWORD: ${FLOWX_POSTGRES_PASSWORD}
+    ports:
+      - "${FLOWX_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FLOWX_POSTGRES_USER:-flowx} -d ${FLOWX_POSTGRES_DB:-flowx}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:9-alpine
+    command: ["valkey-server", "--save", "60", "1", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "${FLOWX_VALKEY_PORT:-16379}:6379"
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:4.1.0
+    ports:
+      - "${FLOWX_KAFKA_PORT:-19092}:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  kafka-init:
+    image: apache/kafka:4.1.0
+    depends_on:
+      kafka: { condition: service_healthy }
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        for spec in traffic.events.v1:48:1 conversion.events.v1:24:1 postback.events.v1:12:1 config.events.v1:6:1; do
+          topic=$${spec%%:*}; rest=$${spec#*:}; partitions=$${rest%%:*}; replication=$${rest##*:}
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic "$$topic" --partitions "$$partitions" --replication-factor "$$replication"
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic "$$topic.dlq" --partitions 3 --replication-factor "$$replication"
+        done
+    restart: "no"
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    environment:
+      CLICKHOUSE_USER: ${FLOWX_CLICKHOUSE_USER:-flowx}
+      CLICKHOUSE_PASSWORD: ${FLOWX_CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      CLICKHOUSE_DB: ${FLOWX_CLICKHOUSE_DB:-flowx}
+    ports:
+      - "${FLOWX_CLICKHOUSE_PORT:-18123}:8123"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user $$CLICKHOUSE_USER --password $$CLICKHOUSE_PASSWORD --query 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
+  valkey_data:
+  kafka_data:
+  clickhouse_data:
+  admin_node_modules:
+  backend_go_mod:
+    external: true
+    name: flowx-go-mod-cache
+  backend_go_build:
+  backup_data:
+  export_data:
+  prometheus_data:
+  grafana_data:

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowx.local/schemas/events/traffic-decision.v1.json",
+  "type": "object",
+  "required": ["channel_id", "link_id", "anonymous_subject_id", "config_version", "decision"],
+  "properties": {
+    "channel_id": {"type":"string","format":"uuid"}, "link_id":{"type":"string","format":"uuid"},
+    "offer_id":{"type":"string","format":"uuid"}, "destination_id":{"type":"string","format":"uuid"},
+    "anonymous_subject_id":{"type":"string","minLength":32,"maxLength":64}, "config_version":{"type":"integer","minimum":1},
+    "decision":{"enum":["redirect","trafficback","reject"]}, "risk_score":{"type":"integer","minimum":0,"maximum":100},
+    "reason":{"type":"string","maxLength":200}
+  }, "additionalProperties": true
+}

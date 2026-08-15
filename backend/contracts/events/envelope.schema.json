@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowx.local/schemas/events/envelope.v1.json",
+  "type": "object",
+  "required": ["event_id", "event_type", "schema_version", "occurred_at", "received_at", "request_id", "producer", "data_classification", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "type": "string", "pattern": "^[a-z]+(?:\\.[a-z_]+)+\\.v[1-9][0-9]*$" },
+    "schema_version": { "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "received_at": { "type": "string", "format": "date-time" },
+    "request_id": { "type": "string", "format": "uuid" },
+    "click_id": { "type": ["string", "null"], "format": "uuid" },
+    "producer": { "enum": ["control-api", "traffic-gateway", "event-worker"] },
+    "data_classification": { "enum": ["internal", "sensitive", "restricted"] },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}

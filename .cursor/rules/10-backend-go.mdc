@@ -1,0 +1,18 @@
+---
+description: Go backend stack, package boundaries, and hot-path constraints
+globs:
+  - "backend/**/*.go"
+  - "backend/**/go.mod"
+  - "backend/go.work"
+alwaysApply: false
+---
+
+- Use Go 1.26 and Gin for HTTP services.
+- Use the existing lightweight control API foundation for authentication, RBAC, menus and management CRUD; do not add a second backend framework.
+- Use pgx and reviewed parameterized SQL for PostgreSQL access; do not introduce an ORM or code generator without a measured need.
+- Keep service implementations under `backend/internal/`. Only stable infrastructure helpers belong in `backend/pkg/`.
+- `traffic-gateway` must not query PostgreSQL or ClickHouse in the redirect hot path.
+- A redirect request must use one immutable configuration version from start to finish.
+- Never block redirects on reporting, ClickHouse, destination HTTP calls, or external Postbacks.
+- Format with `gofmt`; run `go vet` and `go test -race` for affected modules.
+- Comments must explain intent or non-obvious constraints, not narrate obvious code.

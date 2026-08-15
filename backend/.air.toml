@@ -1,0 +1,16 @@
+root = "."
+tmp_dir = "/tmp/flowx"
+
+[build]
+cmd = "mkdir -p /tmp/flowx && go build -o /tmp/flowx/app ./${FLOWX_CMD:-cmd/control-api}"
+bin = "/tmp/flowx/app"
+include_ext = ["go"]
+exclude_dir = ["tmp", "build", "migrations", "contracts"]
+delay = 500
+poll = true
+poll_interval = 1000
+stop_on_error = true
+send_interrupt = true
+
+[log]
+time = true
