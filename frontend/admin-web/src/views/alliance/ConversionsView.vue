@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
@@ -7,20 +7,18 @@ import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
 import { formatMoney, formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
+import ListPagination from '../../components/ListPagination.vue'
 const items = ref<any[]>([]),
   loading = ref(false),
-  filter = reactive({ keyword: '', status: '' })
-const visible = computed(() =>
-  items.value.filter(
-    (x) =>
-      (!filter.keyword || JSON.stringify(x).toLowerCase().includes(filter.keyword.toLowerCase())) &&
-      (!filter.status || x.status === filter.status)
-  )
-)
+  total = ref(0),
+  filter = reactive({ order_id: '', status: '', from: '', to: '', page: 1, page_size: 20 }),
+  dateRange = ref<string[]>([])
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/conversions')).data.data || []
+    const data = (await api.get('/conversions', { params: filter })).data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -36,6 +34,17 @@ async function changeStatus(row: any, value: string) {
   await load()
 }
 onMounted(load)
+watch(
+  () => [filter.order_id, filter.status, filter.from, filter.to],
+  () => {
+    filter.page = 1
+    load()
+  }
+)
+watch(dateRange, (value) => {
+  filter.from = value?.[0] || ''
+  filter.to = value?.[1] || ''
+})
 </script>
 <template>
   <div>
@@ -44,15 +53,23 @@ onMounted(load)
     ><el-card class="page-card"
       ><el-form inline
         ><el-form-item label="订单/事件"
-          ><el-input v-model="filter.keyword" clearable placeholder="订单号、点击编号或事件" /></el-form-item
+          ><el-input v-model="filter.order_id" clearable placeholder="请输入订单号" /></el-form-item
         ><el-form-item label="状态"
           ><el-select v-model="filter.status" clearable
             ><el-option label="待处理" value="pending" /><el-option
               label="已批准"
               value="approved" /><el-option label="已拒绝" value="rejected" /><el-option
               label="已退款"
-              value="refunded" /></el-select></el-form-item></el-form
-      ><el-table v-loading="loading" :data="visible"
+              value="refunded" /></el-select></el-form-item
+        ><el-form-item label="接收时间"
+          ><el-date-picker
+            v-model="dateRange"
+            type="datetimerange"
+            value-format="YYYY-MM-DDTHH:mm:ssZ"
+            start-placeholder="开始时间"
+            end-placeholder="结束时间"
+            clearable /></el-form-item></el-form
+      ><el-table v-loading="loading" :data="items"
         ><el-table-column label="接收时间" width="180"
           ><template #default="s">{{ formatTime(s.row.received_at) }}</template></el-table-column
         ><el-table-column label="订单号" min-width="170"
@@ -75,6 +92,12 @@ onMounted(load)
             ><span v-else class="muted">已终态</span></template
           ></el-table-column
         ><template #empty><el-empty description="暂无转化记录" /></template></el-table
-    ></el-card>
+      ><ListPagination
+        v-model:page="filter.page"
+        v-model:page-size="filter.page_size"
+        :total="total"
+        @change="load"
+      />
+    </el-card>
   </div>
 </template>

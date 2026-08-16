@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
+import ListPagination from '../../components/ListPagination.vue'
 type Condition = { field: string; operator: string; values: string[] }
 type Target = {
   id: string
@@ -17,7 +18,11 @@ const items = ref<any[]>([]),
   loading = ref(false),
   saving = ref(false),
   drawer = ref(false),
-  advanced = ref(false)
+  advanced = ref(false),
+  total = ref(0),
+  page = ref(1),
+  pageSize = ref(20),
+  editingId = ref('')
 const form = reactive({
   name: '',
   streamName: '默认流',
@@ -28,6 +33,7 @@ const form = reactive({
   raw: ''
 })
 function reset() {
+  editingId.value = ''
   Object.assign(form, {
     name: '',
     streamName: '默认流',
@@ -36,6 +42,21 @@ function reset() {
     conditions: [],
     destinations: [],
     raw: ''
+  })
+  advanced.value = false
+  drawer.value = true
+}
+function editRule(item: any) {
+  const stream = item.config?.streams?.[0] || {}
+  editingId.value = item.id
+  Object.assign(form, {
+    name: item.name,
+    streamName: stream.name || '默认流',
+    selector: stream.selector || 'weighted',
+    fallback_url: item.config?.fallback_url || '',
+    conditions: [...(stream.conditions || [])],
+    destinations: [...(stream.destinations || [])],
+    raw: JSON.stringify(item.config || {}, null, 2)
   })
   advanced.value = false
   drawer.value = true
@@ -72,7 +93,10 @@ function toggleAdvanced(value: string | number | boolean) {
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/rule-sets')).data.data || []
+    const data = (await api.get('/rule-sets', { params: { page: page.value, page_size: pageSize.value } }))
+      .data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -81,13 +105,29 @@ async function save() {
   saving.value = true
   try {
     const rule = advanced.value ? JSON.parse(form.raw) : config()
-    await api.post('/rule-sets', { name: form.name, config: rule })
+    if (editingId.value) await api.post(`/rule-sets/${editingId.value}/versions`, rule)
+    else await api.post('/rule-sets', { name: form.name, config: rule })
     ElMessage.success('规则已保存')
     drawer.value = false
     await load()
   } finally {
     saving.value = false
   }
+}
+async function toggleRule(item: any) {
+  const status = item.status === 'active' ? 'disabled' : 'active'
+  await ElMessageBox.confirm(
+    `确认${status === 'active' ? '启用' : '停用'}规则“${item.name}”吗？`,
+    '规则状态',
+    { type: 'warning' }
+  )
+  await api.post(`/rule-sets/${item.id}/status`, { status })
+  await load()
+}
+async function removeRule(item: any) {
+  await ElMessageBox.confirm('仅未发布且未被链接引用的规则草稿可删除。', '删除规则草稿', { type: 'warning' })
+  await api.delete(`/rule-sets/${item.id}`)
+  await load()
 }
 async function publish(item: any) {
   await ElMessageBox.confirm(
@@ -113,15 +153,31 @@ onMounted(load)
         ><el-table-column prop="latest_version" label="最新版本" width="110" /><el-table-column
           prop="published_version"
           label="发布版本"
-          width="110" /><el-table-column label="操作" width="150" fixed="right"
+          width="110" /><el-table-column label="操作" min-width="230" fixed="right"
           ><template #default="scope"
-            ><el-button link type="primary" @click="publish(scope.row)">发布最新版本</el-button></template
+            ><el-button link @click="editRule(scope.row)">编辑</el-button
+            ><el-button link type="primary" @click="publish(scope.row)">发布</el-button
+            ><el-button link @click="toggleRule(scope.row)">{{
+              scope.row.status === 'active' ? '停用' : '启用'
+            }}</el-button
+            ><el-button v-if="!scope.row.published_version" link type="danger" @click="removeRule(scope.row)"
+              >删除</el-button
+            ></template
           ></el-table-column
-        ><template #empty><el-empty description="暂无规则集" /></template></el-table></el-card
-    ><el-drawer v-model="drawer" title="新建规则" size="min(760px, 100%)" destroy-on-close
+        ><template #empty><el-empty description="暂无规则集" /></template></el-table
+      ><ListPagination
+        v-model:page="page"
+        v-model:page-size="pageSize"
+        :total="total"
+        @change="load" /></el-card
+    ><el-drawer
+      v-model="drawer"
+      :title="editingId ? '编辑规则并创建新版本' : '新建规则'"
+      size="min(760px, 100%)"
+      destroy-on-close
       ><el-form label-position="top"
         ><el-form-item label="规则名称" required
-          ><el-input v-model="form.name" maxlength="160" /></el-form-item
+          ><el-input v-model="form.name" maxlength="160" :disabled="!!editingId" /></el-form-item
         ><template v-if="!advanced"
           ><el-divider content-position="left">流量流</el-divider
           ><el-row :gutter="12"

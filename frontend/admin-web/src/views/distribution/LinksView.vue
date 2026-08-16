@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
+import ListPagination from '../../components/ListPagination.vue'
 const navigator = window.navigator
 const auth = useAuthStore(),
   items = ref<any[]>([]),
@@ -14,9 +15,11 @@ const auth = useAuthStore(),
   domains = ref<any[]>([]),
   drawer = ref(false),
   batchDrawer = ref(false),
+  editDrawer = ref(false),
   saving = ref(false),
   selected = ref<any[]>([]),
-  filter = reactive({ keyword: '', status: '' })
+  total = ref(0),
+  filter = reactive({ keyword: '', status: '', link_type: 'tracking', page: 1, page_size: 20 })
 const form = reactive({
   channel_id: '',
   offer_id: '',
@@ -25,15 +28,16 @@ const form = reactive({
   fallback_url: ''
 })
 const batch = reactive({ ...form, count: 100, idempotency_key: '' })
-const visible = computed(() =>
-  items.value.filter(
-    (x) =>
-      (!filter.keyword || JSON.stringify(x).toLowerCase().includes(filter.keyword.toLowerCase())) &&
-      (!filter.status || x.status === filter.status)
-  )
-)
+const editForm = reactive({
+  id: '',
+  allowed_params: [] as string[],
+  fallback_url: '',
+  expires_at: null as string | null
+})
 async function load() {
-  items.value = (await api.get('/links')).data.data || []
+  const data = (await api.get('/links', { params: filter })).data.data
+  items.value = data?.items || []
+  total.value = data?.total || 0
   if (auth.user?.role_code !== 'channel')
     [channels.value, offers.value, domains.value] = await Promise.all(
       ['/channels', '/offers', '/domain-endpoints'].map((x) => api.get(x).then((r) => r.data.data || []))
@@ -82,7 +86,34 @@ async function copyLink(url: string) {
   await navigator.clipboard.writeText(url)
   ElMessage.success('已复制')
 }
+function openEdit(row: any) {
+  Object.assign(editForm, {
+    id: row.id,
+    allowed_params: [...(row.allowed_params || [])],
+    fallback_url: row.fallback_url || '',
+    expires_at: row.expires_at || null
+  })
+  editDrawer.value = true
+}
+async function saveEdit() {
+  saving.value = true
+  try {
+    await api.patch(`/links/${editForm.id}`, editForm)
+    editDrawer.value = false
+    ElMessage.success('链接配置已更新')
+    await load()
+  } finally {
+    saving.value = false
+  }
+}
 onMounted(load)
+watch(
+  () => [filter.keyword, filter.status],
+  () => {
+    filter.page = 1
+    load()
+  }
+)
 </script>
 <template>
   <div>
@@ -101,7 +132,7 @@ onMounted(load)
             ><el-option label="启用" value="active" /><el-option
               label="停用"
               value="disabled" /></el-select></el-form-item></el-form
-      ><el-table :data="visible" @selection-change="selected = $event"
+      ><el-table :data="items" @selection-change="selected = $event"
         ><el-table-column
           v-if="auth.user?.role_code !== 'channel'"
           type="selection"
@@ -120,6 +151,8 @@ onMounted(load)
           fixed="right"
           ><template #default="s"
             ><el-button link type="primary" @click="copyLink(s.row.url)">复制</el-button
+            ><el-button v-if="auth.user?.role_code !== 'channel'" link @click="openEdit(s.row)"
+              >配置</el-button
             ><el-button
               v-if="auth.user?.role_code !== 'channel'"
               link
@@ -128,7 +161,12 @@ onMounted(load)
               >{{ s.row.status === 'active' ? '停用' : '启用' }}</el-button
             ></template
           ></el-table-column
-        ><template #empty><el-empty description="暂无跟踪链接" /></template></el-table></el-card
+        ><template #empty><el-empty description="暂无跟踪链接" /></template></el-table
+      ><ListPagination
+        v-model:page="filter.page"
+        v-model:page-size="filter.page_size"
+        :total="total"
+        @change="load" /></el-card
     ><el-drawer v-model="drawer" title="创建跟踪链接" size="min(560px,100%)"
       ><el-form label-position="top"
         ><el-form-item label="渠道" required
@@ -190,6 +228,37 @@ onMounted(load)
       ><template #footer
         ><el-button @click="batchDrawer = false">取消</el-button
         ><el-button type="primary" :loading="saving" @click="createBatch">提交任务</el-button></template
+      ></el-drawer
+    ><el-drawer v-model="editDrawer" title="编辑链接配置" size="min(560px,100%)"
+      ><el-form label-position="top"
+        ><el-form-item label="允许透传参数"
+          ><el-select v-model="editForm.allowed_params" multiple
+            ><el-option
+              v-for="x in [
+                'sub1',
+                'sub2',
+                'sub3',
+                'sub4',
+                'sub5',
+                'utm_source',
+                'utm_medium',
+                'utm_campaign',
+                'creative_id'
+              ]"
+              :key="x"
+              :label="x"
+              :value="x" /></el-select></el-form-item
+        ><el-form-item label="回退地址"
+          ><el-input v-model="editForm.fallback_url" placeholder="可选 HTTPS 地址" /></el-form-item
+        ><el-form-item label="有效期"
+          ><el-date-picker
+            v-model="editForm.expires_at"
+            type="datetime"
+            value-format="YYYY-MM-DDTHH:mm:ssZ"
+            clearable /></el-form-item></el-form
+      ><template #footer
+        ><el-button @click="editDrawer = false">取消</el-button
+        ><el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button></template
       ></el-drawer
     >
   </div>

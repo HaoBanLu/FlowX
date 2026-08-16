@@ -175,7 +175,7 @@ func (h *Handler) receive(c *gin.Context) {
 	}
 	conversionID := uuid.New()
 	var created bool
-	err = h.db.QueryRow(c, `INSERT INTO fx_conversions(id,advertiser_id,offer_id,channel_id,click_id,advertiser_order_id,event_type,status,amount,payout,currency,occurred_at)VALUES($1,$2,$3,$4,$5,$6,$7,'approved',$8::numeric,$9::numeric,'CNY',$10)ON CONFLICT(advertiser_id,advertiser_order_id,event_type)DO UPDATE SET updated_at=fx_conversions.updated_at RETURNING id,(xmax=0)`, conversionID, advertiserID, click.OfferID, click.ChannelID, in.ClickID, in.OrderID, in.EventType, revenue, payout, in.OccurredAt).Scan(&conversionID, &created)
+	err = h.db.QueryRow(c, `INSERT INTO fx_conversions(id,advertiser_id,offer_id,channel_id,link_id,click_id,advertiser_order_id,event_type,status,amount,payout,currency,occurred_at)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'approved',$9::numeric,$10::numeric,'CNY',$11)ON CONFLICT(advertiser_id,advertiser_order_id,event_type)DO UPDATE SET updated_at=fx_conversions.updated_at RETURNING id,(xmax=0)`, conversionID, advertiserID, click.OfferID, click.ChannelID, click.LinkID, in.ClickID, in.OrderID, in.EventType, revenue, payout, in.OccurredAt).Scan(&conversionID, &created)
 	if err != nil {
 		c.JSON(409, gin.H{"code": "CONVERSION_CONFLICT"})
 		return
@@ -244,7 +244,7 @@ func (h *Handler) resolvePending(ctx context.Context) {
 		if click.AttributionPayout != "" {
 			payout = click.AttributionPayout
 		}
-		err = h.db.QueryRow(ctx, `INSERT INTO fx_conversions(id,advertiser_id,offer_id,channel_id,click_id,advertiser_order_id,event_type,status,amount,payout,currency,occurred_at)VALUES($1,$2,$3,$4,$5,$6,$7,'approved',$8::numeric,$9::numeric,'CNY',$10)ON CONFLICT(advertiser_id,advertiser_order_id,event_type)DO UPDATE SET updated_at=fx_conversions.updated_at RETURNING id,(xmax=0)`, conversionID, v.aid, click.OfferID, click.ChannelID, in.ClickID, in.OrderID, in.EventType, revenue, payout, in.OccurredAt).Scan(&conversionID, &created)
+		err = h.db.QueryRow(ctx, `INSERT INTO fx_conversions(id,advertiser_id,offer_id,channel_id,link_id,click_id,advertiser_order_id,event_type,status,amount,payout,currency,occurred_at)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'approved',$9::numeric,$10::numeric,'CNY',$11)ON CONFLICT(advertiser_id,advertiser_order_id,event_type)DO UPDATE SET updated_at=fx_conversions.updated_at RETURNING id,(xmax=0)`, conversionID, v.aid, click.OfferID, click.ChannelID, click.LinkID, in.ClickID, in.OrderID, in.EventType, revenue, payout, in.OccurredAt).Scan(&conversionID, &created)
 		if err != nil {
 			continue
 		}
@@ -302,7 +302,15 @@ func (h *Handler) list(c *gin.Context) {
 			return
 		}
 	}
-	rows, err := h.db.Query(c, `SELECT id,advertiser_id,offer_id,channel_id,click_id,advertiser_order_id,event_type,status,amount::text,payout::text,currency,occurred_at,received_at FROM fx_conversions WHERE($1='' OR channel_id=$1::uuid)ORDER BY received_at DESC LIMIT 200`, scope)
+	status, orderID := c.Query("status"), c.Query("order_id")
+	from, to := c.Query("from"), c.Query("to")
+	page, size := conversionPage(c)
+	var total int64
+	if err := h.db.QueryRow(c, `SELECT count(*) FROM fx_conversions WHERE($1='' OR channel_id=$1::uuid)AND($2='' OR status=$2)AND($3='' OR advertiser_order_id ILIKE '%'||$3||'%')AND($4='' OR received_at>=$4::timestamptz)AND($5='' OR received_at<$5::timestamptz)`, scope, status, orderID, from, to).Scan(&total); err != nil {
+		c.JSON(500, gin.H{"code": "DATABASE_ERROR"})
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT id,advertiser_id,offer_id,channel_id,click_id,advertiser_order_id,event_type,status,amount::text,payout::text,currency,occurred_at,received_at FROM fx_conversions WHERE($1='' OR channel_id=$1::uuid)AND($2='' OR status=$2)AND($3='' OR advertiser_order_id ILIKE '%'||$3||'%')AND($4='' OR received_at>=$4::timestamptz)AND($5='' OR received_at<$5::timestamptz)ORDER BY received_at DESC LIMIT $6 OFFSET $7`, scope, status, orderID, from, to, size, (page-1)*size)
 	if err != nil {
 		c.JSON(500, gin.H{"code": "DATABASE_ERROR"})
 		return
@@ -318,7 +326,18 @@ func (h *Handler) list(c *gin.Context) {
 			out = append(out, gin.H{"id": id, "advertiser_id": aid, "offer_id": oid, "channel_id": chid, "click_id": cid, "order_id": order, "event_type": event, "status": status, "amount": amount, "payout": payout, "currency": currency, "occurred_at": occurred, "received_at": received})
 		}
 	}
-	c.JSON(200, gin.H{"code": "OK", "data": out})
+	c.JSON(200, gin.H{"code": "OK", "data": gin.H{"items": out, "page": page, "page_size": size, "total": total}})
+}
+func conversionPage(c *gin.Context) (int, int) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 || page > 500 {
+		page = 1
+	}
+	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if size < 1 || size > 200 {
+		size = 20
+	}
+	return page, size
 }
 func (h *Handler) status(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))

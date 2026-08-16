@@ -1,26 +1,25 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
+import ListPagination from '../../components/ListPagination.vue'
 import { formatTime } from '../../utils/format'
 const items = ref<any[]>([]),
   loading = ref(false),
   drawer = ref(false),
   saving = ref(false),
   editing = ref<string | null>(null),
-  query = reactive({ name: '', status: '' }),
+  total = ref(0),
+  query = reactive({ name: '', status: '', page: 1, page_size: 20 }),
   form = reactive({ name: '', contact_name: '', remark: '' })
-const visible = computed(() =>
-  items.value.filter(
-    (x) => (!query.name || x.name?.includes(query.name)) && (!query.status || x.status === query.status)
-  )
-)
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/advertisers')).data.data || []
+    const data = (await api.get('/advertisers', { params: query })).data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -47,8 +46,9 @@ async function save() {
   }
 }
 async function toggle(item: any) {
+  const impact = (await api.get(`/advertisers/${item.id}/impact`)).data.data
   await ElMessageBox.confirm(
-    `确认${item.status === 'active' ? '停用' : '启用'}广告主 ${item.name}？`,
+    `确认${item.status === 'active' ? '停用' : '启用'}广告主 ${item.name}？关联推广活动 ${impact.offers} 个、推广地址 ${impact.destinations} 个、链接 ${impact.links} 条。`,
     '状态变更',
     { type: 'warning' }
   )
@@ -58,6 +58,13 @@ async function toggle(item: any) {
   await load()
 }
 onMounted(load)
+watch(
+  () => [query.name, query.status],
+  () => {
+    query.page = 1
+    load()
+  }
+)
 </script>
 <template>
   <div>
@@ -72,7 +79,7 @@ onMounted(load)
             ><el-option label="启用" value="active" /><el-option
               label="停用"
               value="disabled" /></el-select></el-form-item></el-form
-      ><el-table v-loading="loading" :data="visible"
+      ><el-table v-loading="loading" :data="items"
         ><el-table-column prop="name" label="名称" min-width="180" /><el-table-column
           prop="contact_name"
           label="联系人"
@@ -90,7 +97,12 @@ onMounted(load)
               >{{ s.row.status === 'active' ? '停用' : '启用' }}</el-button
             ></template
           ></el-table-column
-        ><template #empty><el-empty description="暂无广告主" /></template></el-table></el-card
+        ><template #empty><el-empty description="暂无广告主" /></template></el-table
+      ><ListPagination
+        v-model:page="query.page"
+        v-model:page-size="query.page_size"
+        :total="total"
+        @change="load" /></el-card
     ><el-drawer v-model="drawer" :title="editing ? '编辑广告主' : '新增广告主'" size="min(520px,100%)"
       ><el-form label-position="top"
         ><el-form-item label="名称" required><el-input v-model="form.name" /></el-form-item

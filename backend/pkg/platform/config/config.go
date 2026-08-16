@@ -30,7 +30,7 @@ func Load(service string) (Config, error) {
 		PostgresDSN: os.Getenv("FLOWX_POSTGRES_DSN"),
 		JWTSecret:   jwtSecret,
 		JWTIssuer:   value("FLOWX_JWT_ISSUER", "flowx"),
-		JWTExpiry:   15 * time.Minute,
+		JWTExpiry:   30 * 24 * time.Hour,
 	}
 	if service == "control-api" && cfg.PostgresDSN == "" {
 		return Config{}, errors.New("FLOWX_POSTGRES_DSN is required")

@@ -17,10 +17,11 @@ import (
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
 type User struct {
-	ID       uuid.UUID `json:"id"`
-	Username string    `json:"username"`
-	Name     string    `json:"name"`
-	RoleCode string    `json:"role_code"`
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	Name      string    `json:"name"`
+	RoleCode  string    `json:"role_code"`
+	SessionID uuid.UUID `json:"-"`
 }
 
 type Menu struct {
@@ -82,12 +83,41 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 		return "", User{}, ErrInvalidCredentials
 	}
 	now := time.Now().UTC()
+	sessionID := uuid.Must(uuid.NewV7())
 	claims := jwt.MapClaims{
 		"iss": s.issuer, "sub": user.ID.String(), "role": user.RoleCode,
-		"iat": now.Unix(), "exp": now.Add(s.expires).Unix(), "jti": uuid.Must(uuid.NewV7()).String(),
+		"iat": now.Unix(), "exp": now.Add(s.expires).Unix(), "jti": sessionID.String(),
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+	if err == nil {
+		_, err = s.db.Exec(ctx, `INSERT INTO fx_auth_sessions(id,user_id,expires_at)VALUES($1,$2,$3)`, sessionID, user.ID, now.Add(s.expires))
+	}
+	user.SessionID = sessionID
 	return token, user, err
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, userID uuid.UUID, displayName, currentPassword, newPassword string) error {
+	if displayName == "" {
+		return errors.New("display name required")
+	}
+	if newPassword == "" {
+		_, err := s.db.Exec(ctx, `UPDATE fx_users SET display_name=$2,updated_at=now() WHERE id=$1`, userID, displayName)
+		return err
+	}
+	var salt, expected []byte
+	if err := s.db.QueryRow(ctx, `SELECT password_salt,password_hash FROM fx_users WHERE id=$1 AND status='enabled'`, userID).Scan(&salt, &expected); err != nil {
+		return err
+	}
+	actual := argon2.IDKey([]byte(currentPassword), salt, 3, 64*1024, 2, 32)
+	if !equal(actual, expected) {
+		return ErrInvalidCredentials
+	}
+	newSalt, newHash, err := HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `UPDATE fx_users SET display_name=$2,password_salt=$3,password_hash=$4,updated_at=now() WHERE id=$1`, userID, displayName, newSalt, newHash)
+	return err
 }
 
 func (s *Service) Parse(tokenString string) (User, error) {
@@ -108,13 +138,56 @@ func (s *Service) Parse(tokenString string) (User, error) {
 	if err != nil {
 		return User{}, ErrInvalidCredentials
 	}
+	sessionID, err := uuid.Parse(fmt.Sprint(claims["jti"]))
+	if err != nil {
+		return User{}, ErrInvalidCredentials
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	var user User
-	if s.db.QueryRow(ctx, `SELECT u.id,u.username,u.display_name,r.code FROM fx_users u JOIN fx_roles r ON r.id=u.role_id WHERE u.id=$1 AND u.status='enabled'`, id).Scan(&user.ID, &user.Username, &user.Name, &user.RoleCode) != nil || user.RoleCode != fmt.Sprint(claims["role"]) {
+	if s.db.QueryRow(ctx, `SELECT u.id,u.username,u.display_name,r.code FROM fx_users u JOIN fx_roles r ON r.id=u.role_id JOIN fx_auth_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='enabled'`, id, sessionID).Scan(&user.ID, &user.Username, &user.Name, &user.RoleCode) != nil || user.RoleCode != fmt.Sprint(claims["role"]) {
 		return User{}, ErrInvalidCredentials
 	}
+	user.SessionID = sessionID
 	return user, nil
+}
+
+type Session struct {
+	ID        uuid.UUID `json:"id"`
+	UserAgent string    `json:"user_agent"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Current   bool      `json:"current"`
+}
+
+func (s *Service) SetSessionUserAgent(ctx context.Context, sessionID uuid.UUID, userAgent string) {
+	if len(userAgent) > 500 {
+		userAgent = userAgent[:500]
+	}
+	_, _ = s.db.Exec(ctx, `UPDATE fx_auth_sessions SET user_agent=$2 WHERE id=$1`, sessionID, userAgent)
+}
+func (s *Service) Sessions(ctx context.Context, user User) ([]Session, error) {
+	rows, err := s.db.Query(ctx, `SELECT id,user_agent,created_at,expires_at FROM fx_auth_sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC`, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Session{}
+	for rows.Next() {
+		var v Session
+		if rows.Scan(&v.ID, &v.UserAgent, &v.CreatedAt, &v.ExpiresAt) == nil {
+			v.Current = v.ID == user.SessionID
+			out = append(out, v)
+		}
+	}
+	return out, rows.Err()
+}
+func (s *Service) RevokeSession(ctx context.Context, userID, sessionID uuid.UUID) {
+	_, _ = s.db.Exec(ctx, `UPDATE fx_auth_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2`, sessionID, userID)
+}
+func (s *Service) RevokeOtherSessions(ctx context.Context, user User) error {
+	_, err := s.db.Exec(ctx, `UPDATE fx_auth_sessions SET revoked_at=now() WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL`, user.ID, user.SessionID)
+	return err
 }
 
 func (s *Service) Menus(ctx context.Context, roleCode string) ([]Menu, error) {

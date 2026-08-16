@@ -10,7 +10,10 @@ export default tseslint.config(
   ...pluginVue.configs['flat/recommended'],
   {
     files: ['**/*.{ts,vue}'],
-    languageOptions: { parserOptions: { parser: tseslint.parser, extraFileExtensions: ['.vue'] }, globals: { ...globals.browser, ...globals.node } },
+    languageOptions: {
+      parserOptions: { parser: tseslint.parser, extraFileExtensions: ['.vue'] },
+      globals: { ...globals.browser, ...globals.node }
+    },
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
@@ -18,11 +21,11 @@ export default tseslint.config(
       'vue/max-attributes-per-line': 'off',
       'vue/singleline-html-element-content-newline': 'off',
       'vue/html-closing-bracket-spacing': 'off',
-      'vue/mustache-interpolation-spacing': 'off'
-      , 'vue/attributes-order': 'off'
-      , 'vue/multiline-html-element-content-newline': 'off'
-      , 'vue/html-indent': 'off'
-      , 'vue/html-closing-bracket-newline': 'off'
+      'vue/mustache-interpolation-spacing': 'off',
+      'vue/attributes-order': 'off',
+      'vue/multiline-html-element-content-newline': 'off',
+      'vue/html-indent': 'off',
+      'vue/html-closing-bracket-newline': 'off'
     }
   }
 )

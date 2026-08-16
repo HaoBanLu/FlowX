@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { api } from '../api/client'
+import { api, clearAccessToken, saveAccessToken } from '../api/client'
 
 export interface User {
   id: string
@@ -45,22 +45,33 @@ export const useAuthStore = defineStore('auth', {
     }
   },
   actions: {
-    async login(username: string, password: string) {
-      const { data } = await api.post('/auth/login', { username, password })
-      sessionStorage.setItem('flowx_access_token', data.data.access_token)
+    async login(username: string, password: string, remember: boolean) {
+      const { data } = await api.post('/auth/login', { username, password, remember })
+      saveAccessToken(data.data.access_token, remember)
       this.user = data.data.user
       await this.loadMenus()
     },
-    async loadSession() {
-      const [{ data: me }, { data: menus }] = await Promise.all([api.get('/auth/me'), api.get('/auth/menus')])
+    async loadSession(silent = false) {
+      const [{ data: me }, { data: menus }] = await Promise.all([
+        api.get('/auth/me', { silent }),
+        api.get('/auth/menus', { silent })
+      ])
       this.user = me.data
       this.menus = menus.data
     },
     async loadMenus() {
       this.menus = (await api.get('/auth/menus')).data.data
     },
-    logout() {
-      sessionStorage.removeItem('flowx_access_token')
+    async logout() {
+      if (this.user?.username) {
+        localStorage.setItem('flowx_remembered_username', this.user.username)
+        document.cookie = `flowx_remembered_username=${encodeURIComponent(this.user.username)}; Path=/; Max-Age=${30 * 24 * 60 * 60}; SameSite=Lax`
+      }
+      try {
+        await api.post('/auth/logout')
+      } finally {
+        clearAccessToken()
+      }
       this.user = null
       this.menus = []
     }

@@ -1,18 +1,43 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    silent?: boolean
+  }
+}
+
 export const api = axios.create({ baseURL: '/api/v1', timeout: 10_000 })
 
+const accessTokenKey = 'flowx_access_token'
+
+export function getAccessToken() {
+  return localStorage.getItem(accessTokenKey) || sessionStorage.getItem(accessTokenKey)
+}
+
+export function saveAccessToken(token: string, persistent: boolean) {
+  localStorage.removeItem(accessTokenKey)
+  sessionStorage.removeItem(accessTokenKey)
+  if (persistent) {
+    localStorage.setItem(accessTokenKey, token)
+  } else sessionStorage.setItem(accessTokenKey, token)
+}
+
+export function clearAccessToken() {
+  localStorage.removeItem(accessTokenKey)
+  sessionStorage.removeItem(accessTokenKey)
+}
+
 api.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem('flowx_access_token')
+  const token = getAccessToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
 
 api.interceptors.response.use(undefined, async (error) => {
   const status = error.response?.status
-  if (status === 401 && location.pathname !== '/login') {
-    sessionStorage.removeItem('flowx_access_token')
+  if (status === 401 && !error.config?.silent && location.pathname !== '/login') {
+    clearAccessToken()
     location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`)
   } else if (status === 403 && location.pathname !== '/403') {
     location.assign('/403')

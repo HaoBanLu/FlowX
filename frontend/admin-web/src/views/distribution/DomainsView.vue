@@ -5,17 +5,25 @@ import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatTime } from '../../utils/format'
+import ListPagination from '../../components/ListPagination.vue'
 const items = ref<any[]>([]),
   drawer = ref(false),
   editingId = ref(''),
   loading = ref(false),
   saving = ref(false),
-  detail = ref<any>(null)
+  detail = ref<any>(null),
+  total = ref(0),
+  page = ref(1),
+  pageSize = ref(20)
 const form = reactive({ hostname: '', port: 443, tls_enabled: true })
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/domain-endpoints')).data.data || []
+    const data = (
+      await api.get('/domain-endpoints', { params: { page: page.value, page_size: pageSize.value } })
+    ).data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -75,7 +83,12 @@ onMounted(load)
             ><el-button link type="primary" @click="open(s.row)">编辑</el-button
             ><el-button link type="primary" @click="check(s.row)">立即检查</el-button></template
           ></el-table-column
-        ><template #empty><el-empty description="暂无域名端点" /></template></el-table></el-card
+        ><template #empty><el-empty description="暂无域名端点" /></template></el-table
+      ><ListPagination
+        v-model:page="page"
+        v-model:page-size="pageSize"
+        :total="total"
+        @change="load" /></el-card
     ><el-drawer v-model="drawer" :title="editingId ? '编辑域名端点' : '新增域名端点'" size="min(520px,100%)"
       ><el-alert
         title="默认推荐加密连接的 443 端口；非标准端口需确认代理、防火墙和浏览器兼容性。"

@@ -45,7 +45,7 @@
 
 - 只为真实查询建立索引；每个新增索引必须在迁移注释中写明对应查询。
 - PostgreSQL 外键的查询侧字段显式建立索引。
-- 高频列表使用组合索引和游标分页，不使用大偏移量 `OFFSET`。
+- 普通管理列表首版使用有上限的页码分页和稳定排序；高频事件明细必须限制时间范围，达到深分页阈值后使用时间加 ID 游标，禁止无界大偏移量 `OFFSET`。
 - 状态过滤优先使用部分索引，例如只索引 `active` 数据。
 - JSONB 只保存可变规则配置；高频筛选字段必须使用普通列。
 - 上线前使用 `EXPLAIN (ANALYZE, BUFFERS)` 验证核心查询。
@@ -557,7 +557,8 @@ SETTINGS index_granularity = 8192;
 
 - 跳转：本地快照 O(1) 查链接和规则，Valkey 执行有限次批量/Lua 操作。
 - 转化：PostgreSQL 唯一约束保证订单幂等；Valkey/ClickHouse 查归因。
-- 列表：使用 `(created_at, id)` 游标，不允许深分页 OFFSET。
+- 列表：首版页码分页仅用于受控后台查询；深分页使用 `(created_at, id)` 游标，ClickHouse 明细必须先缩小时间范围。
+- `fx_auth_sessions` 保存可撤销的后台登录会话元数据；`fx_conversions.link_id` 冗余归因链接，避免汇总报表跨 PostgreSQL 与 ClickHouse 在线关联。
 - 报表：默认查聚合表，限制最长时间范围和分组维度。
 - 链路：ClickHouse 精确查询 `click_attribution_index` 后，再按 `click_id` 查询相关事件。
 - 导出：异步任务分批读取，不在 HTTP 请求内生成大文件。

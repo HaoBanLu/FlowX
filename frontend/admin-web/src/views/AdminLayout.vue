@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api } from '../api/client'
+import { formatTime } from '../utils/format'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import SideMenuItem from '../components/SideMenuItem.vue'
@@ -11,6 +14,10 @@ const auth = useAuthStore(),
   route = useRoute()
 const viewportWidth = ref(window.innerWidth)
 const tabsScroller = ref<HTMLElement>()
+const securityDrawer = ref(false)
+const securitySaving = ref(false)
+const securityForm = reactive({ display_name: '', current_password: '', new_password: '' })
+const sessions = ref<any[]>([])
 const mobile = computed(() => viewportWidth.value < 768)
 const currentTitle = computed(() =>
   String(route.meta.title || auth.menus.find((item) => item.path === route.path)?.name || 'FlowX')
@@ -29,9 +36,31 @@ function toggleMenu() {
   if (mobile.value) ui.mobileOpen = !ui.mobileOpen
   else ui.toggleCollapsed()
 }
-function logout() {
-  auth.logout()
-  router.replace('/login')
+async function logout() {
+  const account = auth.user?.username || ''
+  await auth.logout()
+  await router.replace({ path: '/login', query: account ? { account } : undefined })
+}
+async function openSecurity() {
+  Object.assign(securityForm, { display_name: auth.user?.name || '', current_password: '', new_password: '' })
+  securityDrawer.value = true
+  sessions.value = (await api.get('/auth/sessions')).data.data || []
+}
+async function saveSecurity() {
+  securitySaving.value = true
+  try {
+    await api.patch('/auth/profile', securityForm)
+    if (auth.user) auth.user.name = securityForm.display_name
+    securityDrawer.value = false
+    ElMessage.success('账户信息已更新')
+  } finally {
+    securitySaving.value = false
+  }
+}
+async function revokeOthers() {
+  await api.delete('/auth/sessions/others')
+  sessions.value = sessions.value.filter((x) => x.current)
+  ElMessage.success('其他登录会话已退出')
 }
 function refresh() {
   const path = route.fullPath
@@ -135,6 +164,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
             ><template #dropdown
               ><el-dropdown-menu
                 ><el-dropdown-item disabled>{{ auth.roleName }}</el-dropdown-item
+                ><el-dropdown-item @click="openSecurity">账户安全</el-dropdown-item
                 ><el-dropdown-item divided @click="logout">退出登录</el-dropdown-item></el-dropdown-menu
               ></template
             ></el-dropdown
@@ -181,6 +211,53 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
         </router-view>
       </main>
     </section>
+    <el-drawer v-model="securityDrawer" title="账户安全" size="min(480px, 100%)">
+      <el-form label-position="top">
+        <el-form-item label="显示名称" required
+          ><el-input v-model="securityForm.display_name"
+        /></el-form-item>
+        <el-divider content-position="left">修改密码（可选）</el-divider>
+        <el-form-item label="当前密码"
+          ><el-input
+            v-model="securityForm.current_password"
+            type="password"
+            show-password
+            autocomplete="current-password"
+        /></el-form-item>
+        <el-form-item label="新密码"
+          ><el-input
+            v-model="securityForm.new_password"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            placeholder="至少 12 位"
+        /></el-form-item>
+      </el-form>
+      <el-divider content-position="left">登录会话</el-divider>
+      <div v-for="item in sessions" :key="item.id" class="session-row">
+        <div>
+          <strong>{{ item.current ? '当前会话' : '其他会话' }}</strong>
+          <div class="muted">{{ item.user_agent || '未知浏览器' }}</div>
+          <div class="muted">登录于 {{ formatTime(item.created_at) }}</div>
+        </div>
+        <el-tag :type="item.current ? 'success' : 'info'">{{ item.current ? '当前' : '有效' }}</el-tag>
+      </div>
+      <el-button v-if="sessions.some((x) => !x.current)" type="danger" plain @click="revokeOthers"
+        >退出其他会话</el-button
+      >
+      <template #footer
+        ><el-button @click="securityDrawer = false">取消</el-button
+        ><el-button
+          type="primary"
+          :loading="securitySaving"
+          :disabled="
+            !securityForm.display_name || (!!securityForm.new_password && !securityForm.current_password)
+          "
+          @click="saveSecurity"
+          >保存</el-button
+        ></template
+      >
+    </el-drawer>
   </div>
 </template>
 <style scoped>
@@ -252,6 +329,13 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
   color: var(--flowx-muted);
   font-size: 11px;
   white-space: nowrap;
+}
+.session-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--flowx-border);
 }
 .workspace {
   min-height: 100vh;

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
+import ListPagination from '../../components/ListPagination.vue'
 import { formatMoney } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
 const items = ref<any[]>([]),
@@ -11,8 +12,8 @@ const items = ref<any[]>([]),
   drawer = ref(false),
   saving = ref(false),
   editing = ref<string | null>(null),
-  keyword = ref('')
-const visible = computed(() => items.value.filter((x) => !keyword.value || x.name?.includes(keyword.value)))
+  total = ref(0),
+  query = reactive({ name: '', status: '', page: 1, page_size: 20 })
 const form = reactive({
   advertiser_id: '',
   name: '',
@@ -26,8 +27,12 @@ const form = reactive({
   attribution_window_hours: 720
 })
 async function load() {
-  const [o, a] = await Promise.all([api.get('/offers'), api.get('/advertisers')])
-  items.value = o.data.data || []
+  const [o, a] = await Promise.all([
+    api.get('/offers', { params: query }),
+    api.get('/advertisers', { params: { limit: 200 } })
+  ])
+  items.value = o.data.data?.items || []
+  total.value = o.data.data?.total || 0
   advertisers.value = a.data.data || []
 }
 function open(v?: any) {
@@ -62,8 +67,9 @@ async function save() {
   }
 }
 async function status(v: any, next: string) {
+  const impact = (await api.get(`/offers/${v.id}/impact`)).data.data
   await ElMessageBox.confirm(
-    `确认将 ${v.name} 设置为${next === 'active' ? '启用' : '暂停'}？`,
+    `确认将 ${v.name} 设置为${next === 'active' ? '启用' : '暂停'}？关联推广地址 ${impact.destinations} 个、链接 ${impact.links} 条、历史转化 ${impact.conversions} 条。`,
     '推广活动状态',
     { type: 'warning' }
   )
@@ -71,17 +77,24 @@ async function status(v: any, next: string) {
   await load()
 }
 onMounted(load)
+watch(
+  () => [query.name, query.status],
+  () => {
+    query.page = 1
+    load()
+  }
+)
 </script>
 <template>
   <div>
     <PageHeader title="推广活动" description="配置广告主项目、计费价格、预算与每日限额"
-      ><el-input v-model="keyword" clearable placeholder="搜索推广活动" style="width: 200px" /><el-button
+      ><el-input v-model="query.name" clearable placeholder="搜索推广活动" style="width: 200px" /><el-button
         type="primary"
         @click="open()"
         >新增推广活动</el-button
       ></PageHeader
     ><el-card class="page-card"
-      ><el-table :data="visible"
+      ><el-table :data="items"
         ><el-table-column prop="name" label="名称" min-width="180" /><el-table-column
           label="计费方式"
           width="120"
@@ -104,6 +117,12 @@ onMounted(load)
             ><el-button v-else link type="warning" @click="status(s.row, 'paused')">暂停</el-button></template
           ></el-table-column
         ></el-table
+      ><ListPagination
+        v-model:page="query.page"
+        v-model:page-size="query.page_size"
+        :total="total"
+        @change="load"
+      />
       ></el-card
     ><el-drawer v-model="drawer" :title="editing ? '编辑推广活动' : '新增推广活动'" size="min(680px,100%)"
       ><el-form label-position="top"

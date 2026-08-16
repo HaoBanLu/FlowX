@@ -36,11 +36,17 @@ type linkRow struct {
 	ShortCode        string     `json:"short_code"`
 	ChannelID        uuid.UUID  `json:"channel_id"`
 	OfferID          *uuid.UUID `json:"offer_id"`
+	RuleSetID        *uuid.UUID `json:"rule_set_id"`
+	LinkType         string     `json:"link_type"`
+	ChannelName      string     `json:"channel_name"`
+	OfferName        string     `json:"offer_name"`
+	RuleSetName      string     `json:"rule_set_name"`
 	DomainEndpointID uuid.UUID  `json:"domain_endpoint_id"`
 	Status           string     `json:"status"`
 	AllowedParams    []string   `json:"allowed_params"`
 	ConfigVersion    int        `json:"config_version"`
 	URL              string     `json:"url"`
+	FallbackURL      string     `json:"fallback_url"`
 	ExpiresAt        *time.Time `json:"expires_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 }
@@ -52,12 +58,38 @@ type batchLinkInput struct {
 
 func (h *Handler) registerLinkRoutes(r *gin.RouterGroup) {
 	r.POST("/links", h.createLink)
+	r.PATCH("/links/:id", h.updateLink)
 	r.POST("/links/:id/status", h.linkStatus)
 	r.POST("/links/batch", h.batchLinks)
 	r.POST("/links/batch-update", h.batchUpdateLinks)
 	r.GET("/jobs", h.listJobs)
 	r.POST("/jobs/:id/cancel", h.cancelJob)
 	r.GET("/jobs/:id/download", h.downloadJob)
+}
+func (h *Handler) updateLink(c *gin.Context) {
+	id, yes := pathID(c)
+	if !yes {
+		return
+	}
+	var in struct {
+		AllowedParams []string   `json:"allowed_params"`
+		ExpiresAt     *time.Time `json:"expires_at"`
+		FallbackURL   string     `json:"fallback_url" binding:"omitempty,max=2000"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if in.FallbackURL != "" && !validateTarget(in.FallbackURL) {
+		c.JSON(400, gin.H{"code": "INVALID_FALLBACK_URL"})
+		return
+	}
+	in.AllowedParams = normalizeParams(in.AllowedParams)
+	tag, err := h.db.Exec(c, `UPDATE fx_tracking_links SET allowed_params=$2,expires_at=$3,fallback_url=$4,config_version=config_version+1,updated_at=now() WHERE id=$1`, id, in.AllowedParams, in.ExpiresAt, in.FallbackURL)
+	if dbExec(c, tag, err) {
+		return
+	}
+	h.log(c, "link.update", "tracking_link", id)
+	ok(c, gin.H{"id": id})
 }
 func (h *Handler) RegisterRead(r *gin.RouterGroup) { r.GET("/links", h.listLinks) }
 func (h *Handler) downloadJob(c *gin.Context) {
@@ -80,7 +112,12 @@ func (h *Handler) downloadJob(c *gin.Context) {
 }
 func (h *Handler) listJobs(c *gin.Context) {
 	u := auth.CurrentUser(c)
-	rows, err := h.db.Query(c, `SELECT id,job_type,status,total_count,success_count,failed_count,COALESCE(error_summary,'{}'),created_at,updated_at FROM fx_jobs WHERE($1='admin' OR created_by=$2)ORDER BY created_at DESC LIMIT 100`, u.RoleCode, u.ID)
+	status := c.Query("status")
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_jobs WHERE($1='admin' OR created_by=$2)AND($3='' OR status=$3)`, u.RoleCode, u.ID, status).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT id,job_type,status,total_count,success_count,failed_count,COALESCE(error_summary,'{}'),created_at,updated_at FROM fx_jobs WHERE($1='admin' OR created_by=$2)AND($3='' OR status=$3)ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5`, u.RoleCode, u.ID, status, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -96,7 +133,7 @@ func (h *Handler) listJobs(c *gin.Context) {
 			out = append(out, gin.H{"id": id, "job_type": typ, "status": status, "total_count": total, "success_count": success, "failed_count": failed, "error_summary": string(summary), "created_at": created, "updated_at": updated})
 		}
 	}
-	ok(c, out)
+	pagedOK(c, out, total)
 }
 func (h *Handler) cancelJob(c *gin.Context) {
 	id, yes := pathID(c)
@@ -204,7 +241,13 @@ func (h *Handler) listLinks(c *gin.Context) {
 		}
 		scope = id
 	}
-	rows, err := h.db.Query(c, `SELECT l.id,l.short_code,l.channel_id,l.offer_id,l.domain_endpoint_id,l.status,l.allowed_params,l.config_version,l.expires_at,l.created_at,(CASE WHEN d.tls_enabled THEN 'https://' ELSE 'http://' END)||d.hostname||CASE WHEN(d.tls_enabled AND d.port=443)OR(NOT d.tls_enabled AND d.port=80)THEN '' ELSE ':'||d.port::text END||'/r/'||l.short_code FROM fx_tracking_links l JOIN fx_domain_endpoints d ON d.id=l.domain_endpoint_id WHERE($1::uuid IS NULL OR l.channel_id=$1)ORDER BY l.created_at DESC,l.id DESC LIMIT $2`, scope, pageLimit(c))
+	linkType, status, keyword := c.Query("link_type"), c.Query("status"), c.Query("keyword")
+	where := ` FROM fx_tracking_links l JOIN fx_domain_endpoints d ON d.id=l.domain_endpoint_id JOIN fx_channels ch ON ch.id=l.channel_id LEFT JOIN fx_offers o ON o.id=l.offer_id LEFT JOIN fx_rule_sets r ON r.id=l.rule_set_id WHERE($1::uuid IS NULL OR l.channel_id=$1)AND($2='' OR l.link_type=$2)AND($3='' OR l.status=$3)AND($4='' OR l.short_code ILIKE $4||'%')`
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*)`+where, scope, linkType, status, keyword).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT l.id,l.short_code,l.channel_id,l.offer_id,l.rule_set_id,l.link_type,ch.name,COALESCE(o.name,''),COALESCE(r.name,''),l.domain_endpoint_id,l.status,l.allowed_params,l.config_version,l.expires_at,l.created_at,COALESCE(l.fallback_url,''),(CASE WHEN d.tls_enabled THEN 'https://' ELSE 'http://' END)||d.hostname||CASE WHEN(d.tls_enabled AND d.port=443)OR(NOT d.tls_enabled AND d.port=80)THEN '' ELSE ':'||d.port::text END||'/r/'||l.short_code`+where+` ORDER BY l.created_at DESC,l.id DESC LIMIT $5 OFFSET $6`, scope, linkType, status, keyword, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -212,11 +255,11 @@ func (h *Handler) listLinks(c *gin.Context) {
 	items := []linkRow{}
 	for rows.Next() {
 		var v linkRow
-		if rows.Scan(&v.ID, &v.ShortCode, &v.ChannelID, &v.OfferID, &v.DomainEndpointID, &v.Status, &v.AllowedParams, &v.ConfigVersion, &v.ExpiresAt, &v.CreatedAt, &v.URL) == nil {
+		if rows.Scan(&v.ID, &v.ShortCode, &v.ChannelID, &v.OfferID, &v.RuleSetID, &v.LinkType, &v.ChannelName, &v.OfferName, &v.RuleSetName, &v.DomainEndpointID, &v.Status, &v.AllowedParams, &v.ConfigVersion, &v.ExpiresAt, &v.CreatedAt, &v.FallbackURL, &v.URL) == nil {
 			items = append(items, v)
 		}
 	}
-	ok(c, items)
+	pagedOK(c, items, total)
 }
 func (h *Handler) linkStatus(c *gin.Context) {
 	id, yes := pathID(c)

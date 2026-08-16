@@ -10,7 +10,12 @@
 - 请求和响应使用 UTF-8 JSON，文件下载除外。
 - 字段使用 `snake_case`，时间使用 UTC RFC 3339。
 - ID 使用 UUID 字符串；金额使用最多六位小数的字符串。
-- 管理列表使用游标分页，默认 20、最大 200 条。
+- 管理后台首版使用页码分页，默认 20、最大 200 条；高频明细必须同时限制时间范围，后续数据量达到深分页阈值时切换时间加 ID 游标。
+- 当前已分页接口统一接受 `page`、`page_size`，返回 `data.items`、`data.page`、`data.page_size`、`data.total`；仅用于下拉选项的兼容调用可省略 `page` 并返回数组。大数据明细不得无限深翻，应使用时间和业务标识缩小范围。
+- `GET /risk/events` 查询高风险点击，`POST /risk/events/{click_id}/review` 保存人工处置且保留原始证据。
+- `PATCH /auth/profile` 修改当前用户显示名称；修改密码时必须同时提交当前密码和至少 12 位新密码。
+- `GET /auth/sessions` 返回当前用户的有效登录会话，`DELETE /auth/sessions/others` 撤销除当前令牌外的其他会话。
+- `PATCH /links/{id}` 修改允许透传参数、回退地址和有效期，每次更新递增配置版本。
 - 每个响应返回 `X-Request-ID`。
 
 成功响应：

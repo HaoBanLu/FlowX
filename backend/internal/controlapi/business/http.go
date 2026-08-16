@@ -64,16 +64,19 @@ func (h *Handler) Register(r *gin.RouterGroup) {
 	r.POST("/advertisers", h.createAdvertiser)
 	r.GET("/advertisers", h.listAdvertisers)
 	r.GET("/advertisers/:id", h.getAdvertiser)
+	r.GET("/advertisers/:id/impact", h.advertiserImpact)
 	r.PATCH("/advertisers/:id", h.updateAdvertiser)
 	r.POST("/advertisers/:id/status", h.advertiserStatus)
 	r.POST("/channels", h.createChannel)
 	r.GET("/channels", h.listChannels)
 	r.GET("/channels/:id", h.getChannel)
+	r.GET("/channels/:id/impact", h.channelImpact)
 	r.PATCH("/channels/:id", h.updateChannel)
 	r.POST("/channels/:id/status", h.channelStatus)
 	r.POST("/offers", h.createOffer)
 	r.GET("/offers", h.listOffers)
 	r.GET("/offers/:id", h.getOffer)
+	r.GET("/offers/:id/impact", h.offerImpact)
 	r.PATCH("/offers/:id", h.updateOffer)
 	r.POST("/offers/:id/status", h.offerStatus)
 	r.POST("/offers/:id/destinations", h.createDestination)
@@ -92,6 +95,61 @@ func (h *Handler) Register(r *gin.RouterGroup) {
 	h.registerUserRoutes(r)
 	h.registerPrivacyRoutes(r)
 	r.GET("/system/status", h.systemStatus)
+	r.GET("/dashboard/alerts", h.dashboardAlerts)
+}
+func (h *Handler) dashboardAlerts(c *gin.Context) {
+	counts := gin.H{}
+	queries := map[string]string{
+		"domain_errors":      `SELECT count(*) FROM fx_domain_endpoints WHERE status NOT IN('active','healthy')`,
+		"destination_errors": `SELECT count(*) FROM fx_destinations WHERE status='unhealthy'`,
+		"postback_failures":  `SELECT count(*) FROM fx_postback_deliveries WHERE status='failed'`,
+		"job_failures":       `SELECT count(*) FROM fx_jobs WHERE status='failed'`,
+	}
+	for key, query := range queries {
+		var count int64
+		if err := h.db.QueryRow(c, query).Scan(&count); err != nil {
+			c.JSON(500, gin.H{"code": "DATABASE_ERROR"})
+			return
+		}
+		counts[key] = count
+	}
+	ok(c, counts)
+}
+func (h *Handler) advertiserImpact(c *gin.Context) {
+	id, yes := pathID(c)
+	if !yes {
+		return
+	}
+	var offers, destinations, links int64
+	err := h.db.QueryRow(c, `SELECT (SELECT count(*) FROM fx_offers WHERE advertiser_id=$1),(SELECT count(*) FROM fx_destinations d JOIN fx_offers o ON o.id=d.offer_id WHERE o.advertiser_id=$1),(SELECT count(*) FROM fx_tracking_links l JOIN fx_offers o ON o.id=l.offer_id WHERE o.advertiser_id=$1)`, id).Scan(&offers, &destinations, &links)
+	if dbError(c, err) {
+		return
+	}
+	ok(c, gin.H{"offers": offers, "destinations": destinations, "links": links})
+}
+func (h *Handler) channelImpact(c *gin.Context) {
+	id, yes := pathID(c)
+	if !yes {
+		return
+	}
+	var links, conversions int64
+	err := h.db.QueryRow(c, `SELECT (SELECT count(*) FROM fx_tracking_links WHERE channel_id=$1),(SELECT count(*) FROM fx_conversions WHERE channel_id=$1)`, id).Scan(&links, &conversions)
+	if dbError(c, err) {
+		return
+	}
+	ok(c, gin.H{"links": links, "conversions": conversions})
+}
+func (h *Handler) offerImpact(c *gin.Context) {
+	id, yes := pathID(c)
+	if !yes {
+		return
+	}
+	var destinations, links, conversions int64
+	err := h.db.QueryRow(c, `SELECT (SELECT count(*) FROM fx_destinations WHERE offer_id=$1),(SELECT count(*) FROM fx_tracking_links WHERE offer_id=$1),(SELECT count(*) FROM fx_conversions WHERE offer_id=$1)`, id).Scan(&destinations, &links, &conversions)
+	if dbError(c, err) {
+		return
+	}
+	ok(c, gin.H{"destinations": destinations, "links": links, "conversions": conversions})
 }
 func (h *Handler) systemStatus(c *gin.Context) {
 	checks := gin.H{}
@@ -142,7 +200,11 @@ func (h *Handler) listAdvertisers(c *gin.Context) {
 	limit := pageLimit(c)
 	status := c.Query("status")
 	name := c.Query("name")
-	rows, err := h.db.Query(c, `SELECT id,name,status,COALESCE(contact_name,''),COALESCE(remark,''),created_at,updated_at FROM fx_advertisers WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%') ORDER BY created_at DESC,id DESC LIMIT $3`, status, name, limit)
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_advertisers WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')`, status, name).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT id,name,status,COALESCE(contact_name,''),COALESCE(remark,''),created_at,updated_at FROM fx_advertisers WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%') ORDER BY created_at DESC,id DESC LIMIT $3 OFFSET $4`, status, name, limit, pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -154,7 +216,7 @@ func (h *Handler) listAdvertisers(c *gin.Context) {
 			items = append(items, v)
 		}
 	}
-	ok(c, items)
+	pagedOK(c, items, total)
 }
 func (h *Handler) getAdvertiser(c *gin.Context) {
 	id, okID := pathID(c)
@@ -213,7 +275,12 @@ func (h *Handler) createChannel(c *gin.Context) {
 	created(c, v)
 }
 func (h *Handler) listChannels(c *gin.Context) {
-	rows, err := h.db.Query(c, `SELECT id,name,status,default_cost::text,created_at,updated_at FROM fx_channels WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')ORDER BY created_at DESC,id DESC LIMIT $3`, c.Query("status"), c.Query("name"), pageLimit(c))
+	status, name := c.Query("status"), c.Query("name")
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_channels WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')`, status, name).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT id,name,status,default_cost::text,created_at,updated_at FROM fx_channels WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')ORDER BY created_at DESC,id DESC LIMIT $3 OFFSET $4`, status, name, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -225,7 +292,7 @@ func (h *Handler) listChannels(c *gin.Context) {
 			items = append(items, v)
 		}
 	}
-	ok(c, items)
+	pagedOK(c, items, total)
 }
 func (h *Handler) getChannel(c *gin.Context) {
 	id, yes := pathID(c)
@@ -309,7 +376,12 @@ func (h *Handler) createOffer(c *gin.Context) {
 }
 func (h *Handler) listOffers(c *gin.Context) {
 	adv := nullableUUID(c.Query("advertiser_id"))
-	rows, err := h.db.Query(c, `SELECT `+offerColumns+` FROM fx_offers WHERE($1::uuid IS NULL OR advertiser_id=$1)AND($2='' OR status=$2)ORDER BY created_at DESC,id DESC LIMIT $3`, adv, c.Query("status"), pageLimit(c))
+	status, name := c.Query("status"), c.Query("name")
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_offers WHERE($1::uuid IS NULL OR advertiser_id=$1)AND($2='' OR status=$2)AND($3='' OR name ILIKE $3||'%')`, adv, status, name).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT `+offerColumns+` FROM fx_offers WHERE($1::uuid IS NULL OR advertiser_id=$1)AND($2='' OR status=$2)AND($3='' OR name ILIKE $3||'%')ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5`, adv, status, name, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -321,7 +393,7 @@ func (h *Handler) listOffers(c *gin.Context) {
 			items = append(items, v)
 		}
 	}
-	ok(c, items)
+	pagedOK(c, items, total)
 }
 func (h *Handler) getOffer(c *gin.Context) {
 	id, yes := pathID(c)
@@ -627,7 +699,11 @@ func (h *Handler) createDomain(c *gin.Context) {
 	created(c, v)
 }
 func (h *Handler) listDomains(c *gin.Context) {
-	rows, err := h.db.Query(c, `SELECT id,hostname,port,tls_enabled,status,certificate_expires_at,last_checked_at FROM fx_domain_endpoints ORDER BY hostname,port LIMIT $1`, pageLimit(c))
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_domain_endpoints`).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT id,hostname,port,tls_enabled,status,certificate_expires_at,last_checked_at FROM fx_domain_endpoints ORDER BY hostname,port,id LIMIT $1 OFFSET $2`, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -639,7 +715,7 @@ func (h *Handler) listDomains(c *gin.Context) {
 			items = append(items, v)
 		}
 	}
-	ok(c, items)
+	pagedOK(c, items, total)
 }
 func (h *Handler) updateDomain(c *gin.Context) {
 	id, yes := pathID(c)
@@ -721,11 +797,27 @@ func nullableUUID(s string) any {
 	return nil
 }
 func pageLimit(c *gin.Context) int {
-	v, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	v, _ := strconv.Atoi(c.DefaultQuery("page_size", c.DefaultQuery("limit", "50")))
 	if v < 1 || v > 200 {
 		return 50
 	}
 	return v
+}
+func pageNumber(c *gin.Context) int {
+	v, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if v < 1 || v > 10000 {
+		return 1
+	}
+	return v
+}
+func pageOffset(c *gin.Context) int { return (pageNumber(c) - 1) * pageLimit(c) }
+func pagedOK(c *gin.Context, items any, total int64) {
+	// Keep option-list callers compatible until every screen opts into pagination.
+	if c.Query("page") == "" {
+		ok(c, items)
+		return
+	}
+	ok(c, gin.H{"items": items, "page": pageNumber(c), "page_size": pageLimit(c), "total": total})
 }
 func dbError(c *gin.Context, err error) bool {
 	if err != nil {

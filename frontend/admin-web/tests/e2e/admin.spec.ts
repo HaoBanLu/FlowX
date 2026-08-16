@@ -1,18 +1,36 @@
 import { expect, test } from '@playwright/test'
 
 const routes = [
-  '/dashboard', '/alliance/advertisers', '/alliance/channels', '/alliance/offers',
-  '/alliance/destinations', '/alliance/conversions', '/alliance/postbacks',
-  '/distribution/links', '/distribution/smart-links', '/distribution/rules',
-  '/distribution/jobs', '/distribution/domains', '/data/reports', '/data/clicks',
-  '/data/exports', '/risk/lists', '/system/users', '/system/jobs', '/system/backups',
-  '/system/privacy', '/system/audit', '/system/status'
+  '/dashboard',
+  '/alliance/advertisers',
+  '/alliance/channels',
+  '/alliance/offers',
+  '/alliance/destinations',
+  '/alliance/postbacks',
+  '/distribution/links',
+  '/distribution/smart-links',
+  '/distribution/rules',
+  '/distribution/jobs',
+  '/distribution/domains',
+  '/data/reports',
+  '/data/clicks',
+  '/data/conversions',
+  '/data/exports',
+  '/risk/events',
+  '/risk/lists',
+  '/system/users',
+  '/system/backups',
+  '/system/privacy',
+  '/system/audit',
+  '/system/status'
 ]
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/login')
   await page.getByPlaceholder('用户名').fill(process.env.FLOWX_E2E_USERNAME || 'admin')
-  await page.getByPlaceholder('密码').fill(process.env.FLOWX_E2E_PASSWORD || 'replace-with-strong-local-password')
+  await page
+    .getByPlaceholder('密码')
+    .fill(process.env.FLOWX_E2E_PASSWORD || 'replace-with-strong-local-password')
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page).toHaveURL(/dashboard/)
 })

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"flowx/backend/internal/controlapi/auth"
@@ -65,13 +66,14 @@ func (h *Handler) trends(c *gin.Context) {
 		return
 	}
 	from, to := rangeTime(c)
+	offer, link := c.Query("offer_id"), c.Query("link_id")
 	from = from.Truncate(time.Hour)
 	to = to.Truncate(time.Hour).Add(time.Hour)
 	points := map[time.Time]*trendPoint{}
 	for at := from; at.Before(to); at = at.Add(time.Hour) {
 		points[at] = &trendPoint{Bucket: at, Revenue: "0", Cost: "0", Profit: "0"}
 	}
-	rows, err := h.ch.Query(c, `SELECT toStartOfHour(event_time),count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) GROUP BY 1 ORDER BY 1`, from, to, scope, scope)
+	rows, err := h.ch.Query(c, `SELECT toStartOfHour(event_time),count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?))AND(?='' OR offer_id=toUUIDOrZero(?))AND(?='' OR link_id=toUUIDOrZero(?)) GROUP BY 1 ORDER BY 1`, from, to, scope, scope, offer, offer, link, link)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"code": "ANALYTICS_ERROR"})
 		return
@@ -88,7 +90,7 @@ func (h *Handler) trends(c *gin.Context) {
 		}
 	}
 	rows.Close()
-	pgRows, err := h.pg.Query(c, `SELECT date_trunc('hour',occurred_at),count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND status='approved' GROUP BY 1`, from, to, scope)
+	pgRows, err := h.pg.Query(c, `SELECT date_trunc('hour',occurred_at),count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND($4='' OR offer_id=$4::uuid)AND($5='' OR link_id=$5::uuid)AND status='approved' GROUP BY 1`, from, to, scope, offer, link)
 	if err == nil {
 		for pgRows.Next() {
 			var bucket time.Time
@@ -186,7 +188,20 @@ func (h *Handler) clicks(c *gin.Context) {
 	}
 	from, to := rangeTime(c)
 	offer, link, dest, country, device, sub1 := c.Query("offer_id"), c.Query("link_id"), c.Query("destination_id"), c.Query("country"), c.Query("device"), c.Query("sub1")
-	rows, err := h.ch.Query(c, `SELECT event_time,click_id,channel_id,offer_id,link_id,destination_id,anonymous_subject_id,country,device_type,os,browser,referer_domain,sub1,risk_score,toString(revenue),toString(cost),redirect_status,latency_ms FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?)) AND (?='' OR destination_id=toUUIDOrZero(?)) AND (?='' OR country=?) AND (?='' OR device_type=?) AND (?='' OR sub1=?) ORDER BY event_time DESC LIMIT 200`, from, to, scope, scope, offer, offer, link, link, dest, dest, country, country, device, device, sub1, sub1)
+	clickID := c.Query("click_id")
+	minRisk, _ := strconv.Atoi(c.DefaultQuery("min_risk", "0"))
+	if minRisk < 0 || minRisk > 100 {
+		minRisk = 0
+	}
+	where := ` FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?)) AND (?='' OR destination_id=toUUIDOrZero(?)) AND (?='' OR country=?) AND (?='' OR device_type=?) AND (?='' OR sub1=?) AND (?='' OR click_id=toUUIDOrZero(?)) AND risk_score>=?`
+	args := []any{from, to, scope, scope, offer, offer, link, link, dest, dest, country, country, device, device, sub1, sub1, clickID, clickID, minRisk}
+	var total uint64
+	if err := h.ch.QueryRow(c, `SELECT count()`+where, args...).Scan(&total); err != nil {
+		c.JSON(500, gin.H{"code": "ANALYTICS_ERROR"})
+		return
+	}
+	page, size := reportPage(c)
+	rows, err := h.ch.Query(c, `SELECT event_time,click_id,channel_id,offer_id,link_id,destination_id,anonymous_subject_id,country,device_type,os,browser,referer_domain,sub1,risk_score,toString(revenue),toString(cost),redirect_status,latency_ms`+where+` ORDER BY event_time DESC LIMIT ? OFFSET ?`, append(args, size, (page-1)*size)...)
 	if err != nil {
 		slog.Error("click list query failed", "error", err)
 		c.JSON(500, gin.H{"code": "ANALYTICS_ERROR"})
@@ -205,7 +220,18 @@ func (h *Handler) clicks(c *gin.Context) {
 			items = append(items, gin.H{"occurred_at": at, "click_id": click, "channel_id": channel, "offer_id": offer, "link_id": link, "destination_id": dest, "subject_id": subject, "country": country, "device": device, "os": osv, "browser": browser, "referer": referer, "sub1": sub, "risk_score": risk, "revenue": revenue, "cost": cost, "status": status, "latency_ms": latency})
 		}
 	}
-	c.JSON(200, gin.H{"code": "OK", "data": items})
+	c.JSON(200, gin.H{"code": "OK", "data": gin.H{"items": items, "page": page, "page_size": size, "total": total}})
+}
+func reportPage(c *gin.Context) (int, int) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 || page > 500 {
+		page = 1
+	}
+	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if size < 1 || size > 200 {
+		size = 20
+	}
+	return page, size
 }
 func (h *Handler) trace(c *gin.Context) {
 	scope, yes := h.scope(c)

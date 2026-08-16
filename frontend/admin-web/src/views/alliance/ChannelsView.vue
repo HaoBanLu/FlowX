@@ -1,26 +1,25 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
+import ListPagination from '../../components/ListPagination.vue'
 import { formatMoney, formatTime } from '../../utils/format'
 const items = ref<any[]>([]),
   loading = ref(false),
   drawer = ref(false),
   saving = ref(false),
   editing = ref<string | null>(null),
-  query = reactive({ name: '', status: '' }),
+  total = ref(0),
+  query = reactive({ name: '', status: '', page: 1, page_size: 20 }),
   form = reactive({ name: '', default_cost: '0.000000' })
-const visible = computed(() =>
-  items.value.filter(
-    (x) => (!query.name || x.name?.includes(query.name)) && (!query.status || x.status === query.status)
-  )
-)
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/channels')).data.data || []
+    const data = (await api.get('/channels', { params: query })).data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -43,11 +42,23 @@ async function save() {
   }
 }
 async function toggle(v: any) {
-  await ElMessageBox.confirm(`确认切换渠道 ${v.name} 的状态？`, '状态变更', { type: 'warning' })
+  const impact = (await api.get(`/channels/${v.id}/impact`)).data.data
+  await ElMessageBox.confirm(
+    `确认切换渠道 ${v.name} 的状态？关联链接 ${impact.links} 条、历史转化 ${impact.conversions} 条。`,
+    '状态变更',
+    { type: 'warning' }
+  )
   await api.post(`/channels/${v.id}/status`, { status: v.status === 'active' ? 'disabled' : 'active' })
   await load()
 }
 onMounted(load)
+watch(
+  () => [query.name, query.status],
+  () => {
+    query.page = 1
+    load()
+  }
+)
 </script>
 <template>
   <div>
@@ -62,7 +73,7 @@ onMounted(load)
             ><el-option label="启用" value="active" /><el-option
               label="停用"
               value="disabled" /></el-select></el-form-item></el-form
-      ><el-table v-loading="loading" :data="visible"
+      ><el-table v-loading="loading" :data="items"
         ><el-table-column prop="name" label="名称" min-width="180" /><el-table-column
           label="默认成本"
           width="140"
@@ -82,6 +93,12 @@ onMounted(load)
             ></template
           ></el-table-column
         ></el-table
+      ><ListPagination
+        v-model:page="query.page"
+        v-model:page-size="query.page_size"
+        :total="total"
+        @change="load"
+      />
       ></el-card
     ><el-drawer v-model="drawer" :title="editing ? '编辑渠道' : '新增渠道'" size="min(520px,100%)"
       ><el-form label-position="top"

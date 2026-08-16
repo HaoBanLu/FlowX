@@ -21,7 +21,48 @@ func (h *Handler) registerRuleRoutes(r *gin.RouterGroup) {
 	r.GET("/rule-sets", h.listRules)
 	r.POST("/rule-sets/:id/versions", h.createRuleVersion)
 	r.POST("/rule-sets/:id/publish", h.publishRule)
+	r.POST("/rule-sets/:id/status", h.ruleStatus)
+	r.DELETE("/rule-sets/:id", h.deleteRule)
 	r.POST("/rule-sets/test", h.testRule)
+}
+func (h *Handler) ruleStatus(c *gin.Context) {
+	id, yes := pathID(c)
+	if !yes {
+		return
+	}
+	var in struct {
+		Status string `json:"status" binding:"required,oneof=active disabled"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	tag, err := h.db.Exec(c, `UPDATE fx_rule_sets SET status=$2,updated_at=now()WHERE id=$1`, id, in.Status)
+	if dbExec(c, tag, err) {
+		return
+	}
+	h.log(c, "rule_set.status", "rule_set", id)
+	ok(c, gin.H{"id": id, "status": in.Status})
+}
+func (h *Handler) deleteRule(c *gin.Context) {
+	id, yes := pathID(c)
+	if !yes {
+		return
+	}
+	var refs int64
+	var published *int
+	if notFound(c, h.db.QueryRow(c, `SELECT published_version,(SELECT count(*) FROM fx_tracking_links WHERE rule_set_id=$1)FROM fx_rule_sets WHERE id=$1`, id).Scan(&published, &refs)) {
+		return
+	}
+	if published != nil || refs > 0 {
+		c.JSON(409, gin.H{"code": "RULE_SET_IN_USE", "data": gin.H{"links": refs, "published": published != nil}})
+		return
+	}
+	tag, err := h.db.Exec(c, `DELETE FROM fx_rule_sets WHERE id=$1`, id)
+	if dbExec(c, tag, err) {
+		return
+	}
+	h.log(c, "rule_set.delete", "rule_set", id)
+	c.Status(204)
 }
 func (h *Handler) createRule(c *gin.Context) {
 	var in struct {
@@ -47,7 +88,11 @@ func (h *Handler) createRule(c *gin.Context) {
 	created(c, gin.H{"id": id, "version": 1})
 }
 func (h *Handler) listRules(c *gin.Context) {
-	rows, err := h.db.Query(c, `SELECT r.id,r.name,r.status,r.published_version,COALESCE(v.version,0),COALESCE(v.config,'{}') FROM fx_rule_sets r LEFT JOIN LATERAL(SELECT version,config FROM fx_rule_set_versions WHERE rule_set_id=r.id ORDER BY version DESC LIMIT 1)v ON true ORDER BY r.created_at DESC LIMIT $1`, pageLimit(c))
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_rule_sets`).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT r.id,r.name,r.status,r.published_version,COALESCE(v.version,0),COALESCE(v.config,'{}') FROM fx_rule_sets r LEFT JOIN LATERAL(SELECT version,config FROM fx_rule_set_versions WHERE rule_set_id=r.id ORDER BY version DESC LIMIT 1)v ON true ORDER BY r.created_at DESC,r.id DESC LIMIT $1 OFFSET $2`, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -65,7 +110,7 @@ func (h *Handler) listRules(c *gin.Context) {
 			items = append(items, gin.H{"id": id, "name": name, "status": status, "published_version": published, "latest_version": version, "config": v})
 		}
 	}
-	ok(c, items)
+	pagedOK(c, items, total)
 }
 func (h *Handler) createRuleVersion(c *gin.Context) {
 	id, yes := pathID(c)

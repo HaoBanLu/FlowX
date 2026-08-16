@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
+import ListPagination from '../../components/ListPagination.vue'
 const items = ref<any[]>([]),
   loading = ref(false),
-  status = ref('')
-const visible = computed(() => items.value.filter((x) => !status.value || x.status === status.value))
+  total = ref(0),
+  filter = reactive({ status: '', page: 1, page_size: 20 })
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/jobs')).data.data || []
+    const data = (await api.get('/jobs', { params: filter })).data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -33,17 +36,24 @@ async function download(v: any) {
   URL.revokeObjectURL(u)
 }
 onMounted(load)
+watch(
+  () => filter.status,
+  () => {
+    filter.page = 1
+    load()
+  }
+)
 </script>
 <template>
   <div>
     <PageHeader title="任务中心" description="查看批量处理、导出和后台任务执行进度"
-      ><el-select v-model="status" clearable placeholder="全部状态" style="width: 140px"
+      ><el-select v-model="filter.status" clearable placeholder="全部状态" style="width: 140px"
         ><el-option label="排队中" value="queued" /><el-option label="执行中" value="running" /><el-option
           label="成功"
           value="succeeded" /><el-option label="失败" value="failed" /></el-select
       ><el-button :loading="loading" @click="load">刷新</el-button></PageHeader
     ><el-card class="page-card"
-      ><el-table v-loading="loading" :data="visible"
+      ><el-table v-loading="loading" :data="items"
         ><el-table-column label="任务类型" min-width="180"
           ><template #default="s">{{ displayLabel(s.row.job_type) }}</template></el-table-column
         ><el-table-column label="状态" width="110"
@@ -72,6 +82,13 @@ onMounted(load)
             ></template
           ></el-table-column
         ><template #empty><el-empty description="暂无后台任务" /></template></el-table
-    ></el-card>
+      ><ListPagination
+        v-model:page="filter.page"
+        v-model:page-size="filter.page_size"
+        :total="total"
+        @change="load"
+      />
+      ></el-card
+    >
   </div>
 </template>

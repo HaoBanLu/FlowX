@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
@@ -11,6 +11,23 @@ const auth = useAuthStore(),
 const formRef = ref<FormInstance>(),
   loading = ref(false),
   form = reactive({ username: '', password: '', remember: true })
+const rememberedUsernameKey = 'flowx_remembered_username'
+function readRememberedUsername() {
+  const prefix = `${rememberedUsernameKey}=`
+  const cookie = document.cookie.split('; ').find((item) => item.startsWith(prefix))
+  return (
+    localStorage.getItem(rememberedUsernameKey) ||
+    (cookie ? decodeURIComponent(cookie.slice(prefix.length)) : '')
+  )
+}
+function saveRememberedUsername(username: string) {
+  localStorage.setItem(rememberedUsernameKey, username)
+  document.cookie = `${rememberedUsernameKey}=${encodeURIComponent(username)}; Path=/; Max-Age=${30 * 24 * 60 * 60}; SameSite=Lax`
+}
+function clearRememberedUsername() {
+  localStorage.removeItem(rememberedUsernameKey)
+  document.cookie = `${rememberedUsernameKey}=; Path=/; Max-Age=0; SameSite=Lax`
+}
 const year = computed(() => new Date().getFullYear())
 const rules: FormRules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -20,7 +37,10 @@ async function submit() {
   if (!(await formRef.value?.validate().catch(() => false))) return
   loading.value = true
   try {
-    await auth.login(form.username.trim(), form.password)
+    const username = form.username.trim()
+    await auth.login(username, form.password, form.remember)
+    if (form.remember) saveRememberedUsername(username)
+    else clearRememberedUsername()
     const redirect =
       typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
         ? route.query.redirect
@@ -32,6 +52,18 @@ async function submit() {
     loading.value = false
   }
 }
+onMounted(() => {
+  const username = typeof route.query.account === 'string' ? route.query.account : readRememberedUsername()
+  if (username) form.username = username
+})
+watch(
+  () => [form.username, form.remember] as const,
+  ([username, remember]) => {
+    const value = username.trim()
+    if (remember && value) saveRememberedUsername(value)
+    else if (!remember) clearRememberedUsername()
+  }
+)
 </script>
 
 <template>
@@ -66,14 +98,26 @@ async function submit() {
           <h2>欢迎回来</h2>
           <p>登录 FlowX 管理后台继续工作</p>
         </div>
-        <el-form ref="formRef" :model="form" :rules="rules" size="large" @keyup.enter="submit">
+        <el-form
+          ref="formRef"
+          :model="form"
+          :rules="rules"
+          size="large"
+          autocomplete="on"
+          @submit.prevent="submit"
+        >
           <el-form-item prop="username"
-            ><el-input v-model="form.username" placeholder="请输入用户名" autocomplete="username"
+            ><el-input
+              v-model="form.username"
+              name="username"
+              placeholder="请输入用户名"
+              autocomplete="username"
               ><template #prefix><Icon icon="ep:user" /></template></el-input
           ></el-form-item>
           <el-form-item prop="password"
             ><el-input
               v-model="form.password"
+              name="password"
               type="password"
               show-password
               placeholder="请输入密码"
@@ -83,7 +127,9 @@ async function submit() {
           <div class="login-options">
             <el-checkbox v-model="form.remember">保持登录</el-checkbox><span>账户问题请联系管理员</span>
           </div>
-          <el-button type="primary" :loading="loading" class="submit" @click="submit">登录管理后台</el-button>
+          <el-button native-type="submit" type="primary" :loading="loading" class="submit"
+            >登录管理后台</el-button
+          >
         </el-form>
         <div class="security-tip"><Icon icon="ep:circle-check" /> 连接受安全策略保护，操作将写入审计日志</div>
       </div>

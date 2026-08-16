@@ -1,26 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../../api/client'
 import CopyText from '../../components/CopyText.vue'
 import PageHeader from '../../components/PageHeader.vue'
 import { formatTime } from '../../utils/format'
+import ListPagination from '../../components/ListPagination.vue'
 const items = ref<any[]>([]),
   loading = ref(false),
   drawer = ref(false),
-  selected = ref<any>({})
-const filter = reactive({ keyword: '', device: '', minRisk: 0 })
-const visible = computed(() =>
-  items.value.filter(
-    (item) =>
-      (!filter.keyword || JSON.stringify(item).toLowerCase().includes(filter.keyword.toLowerCase())) &&
-      (!filter.device || item.device === filter.device) &&
-      Number(item.risk_score || 0) >= filter.minRisk
-  )
-)
+  selected = ref<any>({}),
+  total = ref(0),
+  dateRange = ref<string[]>([])
+const filter = reactive({ click_id: '', device: '', min_risk: 0, from: '', to: '', page: 1, page_size: 20 })
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/reports/clicks')).data.data || []
+    const data = (await api.get('/reports/clicks', { params: filter })).data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -35,6 +32,17 @@ async function inspect(row: any) {
   drawer.value = true
 }
 onMounted(load)
+watch(
+  () => [filter.click_id, filter.device, filter.min_risk, filter.from, filter.to],
+  () => {
+    filter.page = 1
+    load()
+  }
+)
+watch(dateRange, (value) => {
+  filter.from = value?.[0] || ''
+  filter.to = value?.[1] || ''
+})
 </script>
 <template>
   <div>
@@ -44,7 +52,7 @@ onMounted(load)
       ><el-form inline
         ><el-form-item label="关键词"
           ><el-input
-            v-model="filter.keyword"
+            v-model="filter.click_id"
             clearable
             placeholder="点击编号、渠道、推广活动或渠道参数" /></el-form-item
         ><el-form-item label="设备"
@@ -53,8 +61,16 @@ onMounted(load)
               label="移动端"
               value="mobile" /></el-select></el-form-item
         ><el-form-item label="最低风险分"
-          ><el-input-number v-model="filter.minRisk" :min="0" :max="100" /></el-form-item></el-form
-      ><el-table v-loading="loading" :data="visible" @row-click="inspect"
+          ><el-input-number v-model="filter.min_risk" :min="0" :max="100" /></el-form-item
+        ><el-form-item label="时间"
+          ><el-date-picker
+            v-model="dateRange"
+            type="datetimerange"
+            value-format="YYYY-MM-DDTHH:mm:ssZ"
+            start-placeholder="开始时间"
+            end-placeholder="结束时间"
+            clearable /></el-form-item></el-form
+      ><el-table v-loading="loading" :data="items" @row-click="inspect"
         ><el-table-column label="时间" width="180"
           ><template #default="scope">{{ formatTime(scope.row.occurred_at) }}</template></el-table-column
         ><el-table-column label="点击编号" min-width="230"
@@ -82,7 +98,12 @@ onMounted(load)
               >{{ scope.row.risk_score || 0 }}</el-tag
             ></template
           ></el-table-column
-        ><template #empty><el-empty description="暂无点击数据" /></template></el-table></el-card
+        ><template #empty><el-empty description="暂无点击数据" /></template></el-table
+      ><ListPagination
+        v-model:page="filter.page"
+        v-model:page-size="filter.page_size"
+        :total="total"
+        @change="load" /></el-card
     ><el-drawer v-model="drawer" title="完整点击链路" size="min(680px, 100%)"
       ><el-descriptions :column="1" border
         ><el-descriptions-item v-for="(value, key) in selected" :key="key" :label="String(key)">

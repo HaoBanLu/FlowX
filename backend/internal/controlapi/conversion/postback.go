@@ -26,8 +26,56 @@ import (
 
 func (h *Handler) registerPostbacks(r *gin.RouterGroup) {
 	r.POST("/postback-templates", h.createPostback)
+	r.PATCH("/postback-templates/:id", h.updatePostback)
+	r.POST("/postback-templates/:id/status", h.postbackStatus)
 	r.POST("/postback-templates/test", h.testPostback)
 	r.POST("/postback-deliveries/:id/retry", h.retryDelivery)
+}
+func (h *Handler) updatePostback(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"code": "INVALID_ID"})
+		return
+	}
+	var in struct {
+		Name        string `json:"name" binding:"required,max=160"`
+		URLTemplate string `json:"url_template" binding:"required,max=2048"`
+		Method      string `json:"http_method" binding:"required,oneof=GET POST"`
+	}
+	if c.ShouldBindJSON(&in) != nil || !validTemplate(in.URLTemplate) {
+		c.JSON(400, gin.H{"code": "INVALID_ARGUMENT"})
+		return
+	}
+	tag, err := h.db.Exec(c, `UPDATE fx_postback_templates SET name=$2,http_method=$3,url_template=$4,updated_at=now() WHERE id=$1`, id, in.Name, in.Method, in.URLTemplate)
+	if err != nil || tag.RowsAffected() == 0 {
+		c.JSON(404, gin.H{"code": "NOT_FOUND"})
+		return
+	}
+	u := auth.CurrentUser(c)
+	_, _ = h.db.Exec(c, `INSERT INTO fx_audit_logs(actor_id,action,resource_type,resource_id)VALUES($1,'postback_template.update','postback_template',$2)`, u.ID, id.String())
+	c.JSON(200, gin.H{"code": "OK"})
+}
+func (h *Handler) postbackStatus(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"code": "INVALID_ID"})
+		return
+	}
+	var in struct {
+		Status string `json:"status" binding:"required,oneof=active disabled"`
+	}
+	if c.ShouldBindJSON(&in) != nil {
+		c.JSON(400, gin.H{"code": "INVALID_ARGUMENT"})
+		return
+	}
+	tag, err := h.db.Exec(c, `UPDATE fx_postback_templates SET status=$2,updated_at=now() WHERE id=$1`, id, in.Status)
+	if err != nil || tag.RowsAffected() == 0 {
+		c.JSON(404, gin.H{"code": "NOT_FOUND"})
+		return
+	}
+	u := auth.CurrentUser(c)
+	_, _ = h.db.Exec(c, `INSERT INTO fx_audit_logs(actor_id,action,resource_type,resource_id)VALUES($1,'postback_template.status','postback_template',$2)`, u.ID, id.String())
+	c.JSON(200, gin.H{"code": "OK"})
 }
 func (h *Handler) registerPostbackRead(r *gin.RouterGroup) {
 	r.GET("/postback-templates", h.listPostbacks)

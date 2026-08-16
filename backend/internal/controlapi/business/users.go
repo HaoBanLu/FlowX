@@ -48,7 +48,12 @@ func (h *Handler) listUsers(c *gin.Context) {
 	if !adminOnly(c) {
 		return
 	}
-	rows, err := h.db.Query(c, `SELECT u.id,u.username,u.display_name,r.code,u.status,u.created_at,u.updated_at FROM fx_users u JOIN fx_roles r ON r.id=u.role_id ORDER BY u.created_at DESC LIMIT 200`)
+	keyword, role, status := c.Query("keyword"), c.Query("role_code"), c.Query("status")
+	var total int64
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_users u JOIN fx_roles r ON r.id=u.role_id WHERE($1='' OR u.username ILIKE '%'||$1||'%' OR u.display_name ILIKE '%'||$1||'%')AND($2='' OR r.code=$2)AND($3='' OR u.status=$3)`, keyword, role, status).Scan(&total)) {
+		return
+	}
+	rows, err := h.db.Query(c, `SELECT u.id,u.username,u.display_name,r.code,u.status,u.created_at,u.updated_at FROM fx_users u JOIN fx_roles r ON r.id=u.role_id WHERE($1='' OR u.username ILIKE '%'||$1||'%' OR u.display_name ILIKE '%'||$1||'%')AND($2='' OR r.code=$2)AND($3='' OR u.status=$3) ORDER BY u.created_at DESC LIMIT $4 OFFSET $5`, keyword, role, status, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -62,7 +67,7 @@ func (h *Handler) listUsers(c *gin.Context) {
 			out = append(out, gin.H{"id": id, "username": username, "display_name": name, "role_code": role, "status": status, "created_at": created, "updated_at": updated})
 		}
 	}
-	ok(c, out)
+	pagedOK(c, out, total)
 }
 func (h *Handler) createUser(c *gin.Context) {
 	if !adminOnly(c) {

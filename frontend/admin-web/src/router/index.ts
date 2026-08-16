@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import NProgress from 'nprogress'
+import { getAccessToken } from '../api/client'
 import LoginView from '../views/LoginView.vue'
 import AdminLayout from '../views/AdminLayout.vue'
 import { useAuthStore } from '../stores/auth'
@@ -27,10 +28,11 @@ const pages: RouteRecordRaw[] = [
     meta: { title: '推广地址' }
   },
   {
-    path: 'alliance/conversions',
+    path: 'data/conversions',
     component: () => import('../views/alliance/ConversionsView.vue'),
     meta: { title: '转化明细' }
   },
+  { path: 'alliance/conversions', redirect: '/data/conversions' },
   {
     path: 'alliance/postbacks',
     component: () => import('../views/alliance/PostbacksView.vue'),
@@ -78,14 +80,14 @@ const pages: RouteRecordRaw[] = [
   },
   { path: 'risk/lists', component: () => import('../views/risk/ListsView.vue'), meta: { title: '黑白名单' } },
   {
+    path: 'risk/events',
+    component: () => import('../views/risk/EventsView.vue'),
+    meta: { title: '风险事件' }
+  },
+  {
     path: 'system/backups',
     component: () => import('../views/system/BackupsView.vue'),
     meta: { title: '备份与恢复' }
-  },
-  {
-    path: 'system/jobs',
-    component: () => import('../views/system/JobsView.vue'),
-    meta: { title: '任务中心' }
   },
   {
     path: 'system/users',
@@ -135,15 +137,22 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   NProgress.start()
   document.title = `${String(to.meta.title || '管理后台')} · FlowX`
-  const token = sessionStorage.getItem('flowx_access_token')
-  if (to.path === '/login') return token ? '/dashboard' : true
-  if (!token) return `/login?redirect=${encodeURIComponent(to.fullPath)}`
+  const token = getAccessToken()
   const auth = useAuthStore()
+  if (to.path === '/login') {
+    if (token) return '/dashboard'
+    try {
+      await auth.loadSession(true)
+      return '/dashboard'
+    } catch {
+      return true
+    }
+  }
   if (!auth.user) {
     try {
       await auth.loadSession()
     } catch {
-      return '/login'
+      return `/login?redirect=${encodeURIComponent(to.fullPath)}`
     }
   }
   if (!to.meta.public && !auth.menus.some((x) => x.path === to.path)) return '/403'

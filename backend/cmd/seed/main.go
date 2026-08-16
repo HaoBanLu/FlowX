@@ -17,7 +17,10 @@ func main() {
 		panic(err)
 	}
 	password := os.Getenv("FLOWX_BOOTSTRAP_ADMIN_PASSWORD")
-	if len(password) < 12 {
+	if password == "" {
+		panic("FLOWX_BOOTSTRAP_ADMIN_PASSWORD is required")
+	}
+	if cfg.Environment != "development" && len(password) < 12 {
 		panic("FLOWX_BOOTSTRAP_ADMIN_PASSWORD must contain at least 12 characters")
 	}
 	db, err := database.OpenPostgres(context.Background(), cfg.PostgresDSN)

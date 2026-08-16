@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { api } from '../../api/client'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
+import ListPagination from '../../components/ListPagination.vue'
 import { formatTime } from '../../utils/format'
 
 interface UserItem {
@@ -20,21 +21,11 @@ const items = ref<UserItem[]>([])
 const drawer = ref(false)
 const loading = ref(false)
 const saving = ref(false)
-const keyword = ref('')
-const statusFilter = ref('')
+const total = ref(0)
+const query = reactive({ keyword: '', status: '', role_code: '', page: 1, page_size: 20 })
 const editingId = ref('')
 const formRef = ref<FormInstance>()
 const form = reactive({ username: '', display_name: '', password: '', role_code: 'operator' })
-const visible = computed(() =>
-  items.value.filter(
-    (item) =>
-      (!keyword.value ||
-        `${item.username} ${item.display_name} ${roles[item.role_code] || ''}`
-          .toLowerCase()
-          .includes(keyword.value.toLowerCase())) &&
-      (!statusFilter.value || item.status === statusFilter.value)
-  )
-)
 const roles: Record<string, string> = {
   admin: '系统管理员',
   operator: '运营人员',
@@ -63,7 +54,9 @@ const rules: FormRules = {
 async function load() {
   loading.value = true
   try {
-    items.value = (await api.get('/users')).data.data || []
+    const data = (await api.get('/users', { params: query })).data.data
+    items.value = data?.items || []
+    total.value = data?.total || 0
   } finally {
     loading.value = false
   }
@@ -124,6 +117,13 @@ async function remove(item: any) {
   await load()
 }
 onMounted(load)
+watch(
+  () => [query.keyword, query.status, query.role_code],
+  () => {
+    query.page = 1
+    load()
+  }
+)
 </script>
 
 <template>
@@ -135,17 +135,17 @@ onMounted(load)
     <el-card class="page-card">
       <el-form inline>
         <el-form-item label="关键词">
-          <el-input v-model="keyword" clearable placeholder="用户名、显示名称或角色" />
+          <el-input v-model="query.keyword" clearable placeholder="用户名、显示名称或角色" />
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 150px">
+          <el-select v-model="query.status" clearable placeholder="全部状态" style="width: 150px">
             <el-option label="启用" value="enabled" />
             <el-option label="禁用" value="disabled" />
             <el-option label="已锁定" value="locked" />
           </el-select>
         </el-form-item>
       </el-form>
-      <el-table v-loading="loading" :data="visible">
+      <el-table v-loading="loading" :data="items">
         <el-table-column prop="username" label="用户名" min-width="150" />
         <el-table-column prop="display_name" label="显示名称" min-width="150" />
         <el-table-column label="角色" width="130">
@@ -173,6 +173,12 @@ onMounted(load)
         </el-table-column>
         <template #empty><el-empty description="暂无账户" /></template>
       </el-table>
+      <ListPagination
+        v-model:page="query.page"
+        v-model:page-size="query.page_size"
+        :total="total"
+        @change="load"
+      />
     </el-card>
     <el-drawer
       v-model="drawer"

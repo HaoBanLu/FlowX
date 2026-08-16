@@ -34,6 +34,7 @@
 | `FLOWX_HTTP_READ_HEADER_TIMEOUT` | `2s` |
 | `FLOWX_HTTP_IDLE_TIMEOUT` | `60s` |
 | `FLOWX_SHUTDOWN_TIMEOUT` | `30s` |
+| 管理后台 JWT 有效期 | `30d`；未勾选“保持登录”时关闭浏览器即清除 |
 | `FLOWX_ATTRIBUTION_HOT_TTL` | `72h` |
 | `FLOWX_TRAFFICBACK_MAX_DEPTH` | `2` |
 | `FLOWX_POSTBACK_TIMEOUT` | `3s` |
