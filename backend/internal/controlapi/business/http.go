@@ -473,6 +473,16 @@ type destinationInput struct {
 	DeviceRules map[string]any `json:"device_rules"`
 }
 
+// normalizeRules treats omitted or null rule objects as "no restriction"; the columns are NOT NULL.
+func (in *destinationInput) normalizeRules() {
+	if in.GeoRules == nil {
+		in.GeoRules = map[string]any{}
+	}
+	if in.DeviceRules == nil {
+		in.DeviceRules = map[string]any{}
+	}
+}
+
 func validateTarget(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
@@ -527,6 +537,7 @@ func (h *Handler) createDestination(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.normalizeRules()
 	if !validateTarget(in.TargetURL) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_TARGET_URL"})
 		return
@@ -586,6 +597,7 @@ func (h *Handler) updateDestination(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.normalizeRules()
 	if !validateTarget(in.TargetURL) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_TARGET_URL"})
 		return

@@ -21,7 +21,7 @@
 - PostgreSQL：DSN、连接池上限、空闲连接、连接生命周期。
 - Valkey：地址、用户名、密码、TLS、池大小、超时。
 - Kafka：Broker、客户端 ID、Topic、acks、压缩、批量与超时。
-- ClickHouse：地址、数据库、用户、密码、批量大小和刷新间隔。
+- ClickHouse：地址、数据库、用户、密码、批量大小和刷新间隔。控制面连接池默认最多 20 个连接、10 个空闲连接，可在 DSN 中用 `max_open_conns`、`max_idle_conns` 覆盖。
 - 安全：JWT 密钥、数据加密主密钥、可信代理 CIDR、CORS Origin。
 - 流量：安全页 URL、Trafficback 深度、热归因 TTL、事件本地队列容量。
 - 外部 HTTP：Postback 超时、重试次数、健康检查超时和私网阻断。

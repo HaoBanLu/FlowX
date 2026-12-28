@@ -32,16 +32,22 @@ make seed
 | control-api | 8080 | 不直接暴露 | 否 |
 | traffic-gateway | 8080 | 不直接暴露 | 否 |
 | event-worker | 8080 | 不直接暴露 | 否 |
-| PostgreSQL | 5432 | 15432 | 仅开发 |
-| Valkey | 6379 | 16379 | 仅开发 |
-| Kafka | 9092 | 19092 | 仅开发 |
-| ClickHouse HTTP | 8123 | 18123 | 仅开发 |
+| PostgreSQL | 5432 | 15432 | 仅本机 `127.0.0.1` |
+| Valkey | 6379 | 16379 | 仅本机 `127.0.0.1` |
+| Kafka | 9092 | 19092 | 仅本机 `127.0.0.1` |
+| ClickHouse HTTP | 8123 | 18123 | 仅本机 `127.0.0.1` |
 
-端口可以通过 `.env` 覆盖，生产数据库端口不得暴露公网。
+端口可以通过 `.env` 覆盖，生产数据库端口不得暴露公网。开发环境的数据库、缓存、队列以及 `ops` 配置下的 Prometheus、Grafana 只监听 `127.0.0.1`，局域网和其他机器无法连接；只有 Nginx 入口对外。
 
 ### 1.4 热更新
 
-- Vue/TypeScript：Compose Watch 同步源文件，Vite HMR 更新浏览器。
+- Vue/TypeScript：Compose Watch 同步源文件，Vite HMR 更新浏览器。HMR 通过 Nginx 端口（`FLOWX_HTTP_PORT`）连接，改端口后无需再改前端配置。
+- Windows 和 macOS 上源码目录以挂载方式进入容器，容器收不到文件变更通知，必须保持 `FLOWX_VITE_POLLING=1` 让 Vite 轮询源码；Linux 原生文件系统可设为 `0` 降低 CPU 占用。轮询会排除 `.pnpm-store`、`dist`、`test-results`、`playwright-report`；源码目录下若残留大量生成文件（例如旧的 `frontend/admin-web/.pnpm-store`），轮询会占满文件读取，页面 HTML 需要等待数十秒，应直接删除。
+- Go：air 每 2 秒轮询挂载源码，只在 `.go` 文件内容真正变化时重建，`_test.go` 改动不重启服务。机器内存紧张时挂载目录偶尔读取失败，按内容比对可避免服务被无故重启。
+- 前端声明文件 `src/auto-imports.d.ts`、`src/components.d.ts` 只由开发服务器生成，`pnpm build` 不再写入，可与开发服务器同时运行。
+- 开发环境 Kafka 健康检查要启动 Java 命令行工具，机器负载高时需要 8 秒以上，因此超时设为 30 秒；超时过短会让 Kafka 一直被判为不健康，依赖它的 Nginx 和后端服务无法启动，表现为管理后台端口拒绝连接。
+- pnpm 依赖仓库放在 `admin_node_modules` 卷内（`/workspace/node_modules/.pnpm-store`），不要放回源码挂载目录，否则安装会慢几十倍。国内网络可在 `.env` 设置 `FLOWX_NPM_REGISTRY=https://registry.npmmirror.com`。从旧版本升级时如遇 `ERR_PNPM_UNEXPECTED_STORE`，先停止 `admin-web` 并删除 `flowx-dev_admin_node_modules` 卷再启动。
+- 开发模式首次打开页面需要 Vite 编译和预构建依赖，机器负载高时可能持续数十秒到数分钟；Nginx 的前端代理读取超时为 300 秒，避免首次加载出现 504。Element Plus 样式和 ECharts 已在 `optimizeDeps.include` 中预构建，进入新页面不再触发整页重载；`server.warmup` 会在开发服务启动后后台预编译全部页面，首次点击菜单无需等待编译。
 - Go：Compose Watch 同步源文件，Air 重新编译并重启单个服务。
 - `go.mod`、`go.sum`、`package.json`、锁文件变化：重建对应镜像。
 - Nginx 配置变化：同步并重启 Nginx。

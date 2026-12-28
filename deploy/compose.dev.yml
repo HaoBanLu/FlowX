@@ -102,6 +102,12 @@ services:
     image: node:24-alpine
     working_dir: /workspace
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev"
+    environment:
+      FLOWX_HTTP_PORT: ${FLOWX_HTTP_PORT:-8080}
+      FLOWX_VITE_POLLING: ${FLOWX_VITE_POLLING:-1}
+      # Keep the pnpm store on the node_modules volume; a store on the source bind mount makes installs very slow.
+      npm_config_store_dir: /workspace/node_modules/.pnpm-store
+      npm_config_registry: ${FLOWX_NPM_REGISTRY:-https://registry.npmjs.org}
     volumes:
       - ../frontend/admin-web:/workspace
       - admin_node_modules:/workspace/node_modules
@@ -128,13 +134,13 @@ services:
     image: prom/prometheus:v3.7.3
     command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=15d]
     volumes: [./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro, prometheus_data:/prometheus]
-    ports: ["19090:9090"]
+    ports: ["127.0.0.1:19090:9090"]
     profiles: [ops]
   grafana:
     image: grafana/grafana:12.3.0
     environment: {GF_SECURITY_ADMIN_PASSWORD: "${FLOWX_GRAFANA_ADMIN_PASSWORD:-change-me-local-only}"}
     volumes: [grafana_data:/var/lib/grafana]
-    ports: ["13000:3000"]
+    ports: ["127.0.0.1:13000:3000"]
     profiles: [ops]
 
   postgres:
@@ -144,7 +150,7 @@ services:
       POSTGRES_USER: ${FLOWX_POSTGRES_USER:-flowx}
       POSTGRES_PASSWORD: ${FLOWX_POSTGRES_PASSWORD}
     ports:
-      - "${FLOWX_POSTGRES_PORT:-15432}:5432"
+      - "127.0.0.1:${FLOWX_POSTGRES_PORT:-15432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -157,7 +163,7 @@ services:
     image: valkey/valkey:9-alpine
     command: ["valkey-server", "--save", "60", "1", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
-      - "${FLOWX_VALKEY_PORT:-16379}:6379"
+      - "127.0.0.1:${FLOWX_VALKEY_PORT:-16379}:6379"
     volumes:
       - valkey_data:/data
     healthcheck:
@@ -169,7 +175,7 @@ services:
   kafka:
     image: apache/kafka:4.1.0
     ports:
-      - "${FLOWX_KAFKA_PORT:-19092}:9092"
+      - "127.0.0.1:${FLOWX_KAFKA_PORT:-19092}:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -183,8 +189,9 @@ services:
       - kafka_data:/var/lib/kafka/data
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
+      # The check starts a JVM, which can take well over 5s on a busy Docker host.
+      interval: 15s
+      timeout: 30s
       retries: 20
 
   kafka-init:
@@ -210,7 +217,7 @@ services:
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
       CLICKHOUSE_DB: ${FLOWX_CLICKHOUSE_DB:-flowx}
     ports:
-      - "${FLOWX_CLICKHOUSE_PORT:-18123}:8123"
+      - "127.0.0.1:${FLOWX_CLICKHOUSE_PORT:-18123}:8123"
     volumes:
       - clickhouse_data:/var/lib/clickhouse
     healthcheck:

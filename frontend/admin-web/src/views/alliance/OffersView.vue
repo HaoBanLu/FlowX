@@ -2,13 +2,15 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { Advertiser, Offer } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import ListPagination from '../../components/ListPagination.vue'
 import { formatMoney } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
-const items = ref<any[]>([]),
-  advertisers = ref<any[]>([]),
+defineOptions({ name: 'OffersView' })
+const items = ref<Offer[]>([]),
+  advertisers = ref<Advertiser[]>([]),
   drawer = ref(false),
   saving = ref(false),
   editing = ref<string | null>(null),
@@ -35,7 +37,7 @@ async function load() {
   total.value = o.data.data?.total || 0
   advertisers.value = a.data.data || []
 }
-function open(v?: any) {
+function open(v?: Offer) {
   editing.value = v?.id || null
   Object.assign(
     form,
@@ -66,7 +68,7 @@ async function save() {
     saving.value = false
   }
 }
-async function status(v: any, next: string) {
+async function status(v: Offer, next: string) {
   const impact = (await api.get(`/offers/${v.id}/impact`)).data.data
   await ElMessageBox.confirm(
     `确认将 ${v.name} 设置为${next === 'active' ? '启用' : '暂停'}？关联推广地址 ${impact.destinations} 个、链接 ${impact.links} 条、历史转化 ${impact.conversions} 条。`,
@@ -111,10 +113,16 @@ watch(
           ><template #default="s"><StatusTag :value="s.row.status" /></template></el-table-column
         ><el-table-column label="操作" width="170" fixed="right"
           ><template #default="s"
-            ><el-button link @click="open(s.row)">编辑</el-button
-            ><el-button v-if="s.row.status !== 'active'" link type="primary" @click="status(s.row, 'active')"
+            ><el-button link @click="open(s.row as Offer)">编辑</el-button
+            ><el-button
+              v-if="s.row.status !== 'active'"
+              link
+              type="primary"
+              @click="status(s.row as Offer, 'active')"
               >启用</el-button
-            ><el-button v-else link type="warning" @click="status(s.row, 'paused')">暂停</el-button></template
+            ><el-button v-else link type="warning" @click="status(s.row as Offer, 'paused')"
+              >暂停</el-button
+            ></template
           ></el-table-column
         ></el-table
       ><ListPagination

@@ -2,11 +2,13 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { Channel } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import ListPagination from '../../components/ListPagination.vue'
 import { formatMoney, formatTime } from '../../utils/format'
-const items = ref<any[]>([]),
+defineOptions({ name: 'ChannelsView' })
+const items = ref<Channel[]>([]),
   loading = ref(false),
   drawer = ref(false),
   saving = ref(false),
@@ -24,7 +26,7 @@ async function load() {
     loading.value = false
   }
 }
-function open(v?: any) {
+function open(v?: Channel) {
   editing.value = v?.id || null
   Object.assign(form, { name: v?.name || '', default_cost: v?.default_cost || '0.000000' })
   drawer.value = true
@@ -41,7 +43,7 @@ async function save() {
     saving.value = false
   }
 }
-async function toggle(v: any) {
+async function toggle(v: Channel) {
   const impact = (await api.get(`/channels/${v.id}/impact`)).data.data
   await ElMessageBox.confirm(
     `确认切换渠道 ${v.name} 的状态？关联链接 ${impact.links} 条、历史转化 ${impact.conversions} 条。`,
@@ -84,11 +86,11 @@ watch(
           ><template #default="s">{{ formatTime(s.row.created_at) }}</template></el-table-column
         ><el-table-column label="操作" width="140" fixed="right"
           ><template #default="s"
-            ><el-button link @click="open(s.row)">编辑</el-button
+            ><el-button link @click="open(s.row as Channel)">编辑</el-button
             ><el-button
               link
               :type="s.row.status === 'active' ? 'danger' : 'primary'"
-              @click="toggle(s.row)"
+              @click="toggle(s.row as Channel)"
               >{{ s.row.status === 'active' ? '停用' : '启用' }}</el-button
             ></template
           ></el-table-column

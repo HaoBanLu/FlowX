@@ -2,22 +2,14 @@
 import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { api } from '../../api/client'
+import type { UserAccount } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import ListPagination from '../../components/ListPagination.vue'
 import { formatTime } from '../../utils/format'
+defineOptions({ name: 'UsersView' })
 
-interface UserItem {
-  id: string
-  username: string
-  display_name: string
-  role_code: string
-  status: string
-  created_at: string
-  updated_at: string
-}
-
-const items = ref<UserItem[]>([])
+const items = ref<UserAccount[]>([])
 const drawer = ref(false)
 const loading = ref(false)
 const saving = ref(false)
@@ -67,7 +59,7 @@ function openCreate() {
   drawer.value = true
   nextTick(() => formRef.value?.clearValidate())
 }
-function openEdit(item: any) {
+function openEdit(item: UserAccount) {
   editingId.value = item.id
   Object.assign(form, {
     username: item.username,
@@ -95,7 +87,7 @@ async function save() {
     saving.value = false
   }
 }
-async function toggle(item: any) {
+async function toggle(item: UserAccount) {
   const action = item.status === 'enabled' ? '禁用' : '启用'
   await ElMessageBox.confirm(`确认${action}账户“${item.username}”吗？`, `${action}账户`, {
     type: 'warning'
@@ -106,7 +98,7 @@ async function toggle(item: any) {
   ElMessage.success(`账户已${action}`)
   await load()
 }
-async function remove(item: any) {
+async function remove(item: UserAccount) {
   await ElMessageBox.confirm(
     `确认永久删除账户“${item.username}”吗？已有业务记录关联的账户不能删除，建议优先禁用。`,
     '删除账户',
@@ -161,14 +153,14 @@ watch(
         </el-table-column>
         <el-table-column label="操作" width="210" fixed="right">
           <template #default="scope">
-            <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
+            <el-button link type="primary" @click="openEdit(scope.row as UserAccount)">编辑</el-button>
             <el-button
               link
               :type="scope.row.status === 'enabled' ? 'warning' : 'success'"
-              @click="toggle(scope.row)"
+              @click="toggle(scope.row as UserAccount)"
               >{{ scope.row.status === 'enabled' ? '禁用' : '启用' }}</el-button
             >
-            <el-button link type="danger" @click="remove(scope.row)">删除</el-button>
+            <el-button link type="danger" @click="remove(scope.row as UserAccount)">删除</el-button>
           </template>
         </el-table-column>
         <template #empty><el-empty description="暂无账户" /></template>

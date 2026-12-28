@@ -2,19 +2,12 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { RuleCondition, RuleSet, RuleTarget } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import ListPagination from '../../components/ListPagination.vue'
-type Condition = { field: string; operator: string; values: string[] }
-type Target = {
-  id: string
-  url: string
-  weight: number
-  priority: number
-  enabled: boolean
-  healthy: boolean
-}
-const items = ref<any[]>([]),
+defineOptions({ name: 'RulesView' })
+const items = ref<RuleSet[]>([]),
   loading = ref(false),
   saving = ref(false),
   drawer = ref(false),
@@ -28,8 +21,8 @@ const form = reactive({
   streamName: '默认流',
   selector: 'weighted',
   fallback_url: '',
-  conditions: [] as Condition[],
-  destinations: [] as Target[],
+  conditions: [] as RuleCondition[],
+  destinations: [] as RuleTarget[],
   raw: ''
 })
 function reset() {
@@ -46,7 +39,7 @@ function reset() {
   advanced.value = false
   drawer.value = true
 }
-function editRule(item: any) {
+function editRule(item: RuleSet) {
   const stream = item.config?.streams?.[0] || {}
   editingId.value = item.id
   Object.assign(form, {
@@ -114,7 +107,7 @@ async function save() {
     saving.value = false
   }
 }
-async function toggleRule(item: any) {
+async function toggleRule(item: RuleSet) {
   const status = item.status === 'active' ? 'disabled' : 'active'
   await ElMessageBox.confirm(
     `确认${status === 'active' ? '启用' : '停用'}规则“${item.name}”吗？`,
@@ -124,12 +117,12 @@ async function toggleRule(item: any) {
   await api.post(`/rule-sets/${item.id}/status`, { status })
   await load()
 }
-async function removeRule(item: any) {
+async function removeRule(item: RuleSet) {
   await ElMessageBox.confirm('仅未发布且未被链接引用的规则草稿可删除。', '删除规则草稿', { type: 'warning' })
   await api.delete(`/rule-sets/${item.id}`)
   await load()
 }
-async function publish(item: any) {
+async function publish(item: RuleSet) {
   await ElMessageBox.confirm(
     `将发布 ${item.name} v${item.latest_version}，关联链接将在配置同步后生效。`,
     '发布规则',
@@ -155,12 +148,16 @@ onMounted(load)
           label="发布版本"
           width="110" /><el-table-column label="操作" min-width="230" fixed="right"
           ><template #default="scope"
-            ><el-button link @click="editRule(scope.row)">编辑</el-button
-            ><el-button link type="primary" @click="publish(scope.row)">发布</el-button
-            ><el-button link @click="toggleRule(scope.row)">{{
+            ><el-button link @click="editRule(scope.row as RuleSet)">编辑</el-button
+            ><el-button link type="primary" @click="publish(scope.row as RuleSet)">发布</el-button
+            ><el-button link @click="toggleRule(scope.row as RuleSet)">{{
               scope.row.status === 'active' ? '停用' : '启用'
             }}</el-button
-            ><el-button v-if="!scope.row.published_version" link type="danger" @click="removeRule(scope.row)"
+            ><el-button
+              v-if="!scope.row.published_version"
+              link
+              type="danger"
+              @click="removeRule(scope.row as RuleSet)"
               >删除</el-button
             ></template
           ></el-table-column

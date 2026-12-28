@@ -4,3 +4,6 @@ dist/
 playwright-report/
 test-results/
 coverage/
+pnpm-lock.yaml
+src/auto-imports.d.ts
+src/components.d.ts

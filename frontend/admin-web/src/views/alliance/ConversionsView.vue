@@ -2,13 +2,15 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { Conversion } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
 import { formatMoney, formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
 import ListPagination from '../../components/ListPagination.vue'
-const items = ref<any[]>([]),
+defineOptions({ name: 'ConversionsView' })
+const items = ref<Conversion[]>([]),
   loading = ref(false),
   total = ref(0),
   filter = reactive({ order_id: '', status: '', from: '', to: '', page: 1, page_size: 20 }),
@@ -23,7 +25,7 @@ async function load() {
     loading.value = false
   }
 }
-async function changeStatus(row: any, value: string) {
+async function changeStatus(row: Conversion, value: string) {
   await ElMessageBox.confirm(
     `确认将订单 ${row.order_id || row.id} ${value === 'approved' ? '批准' : '拒绝'}？`,
     '处理转化',
@@ -85,8 +87,9 @@ watch(dateRange, (value) => {
         ><el-table-column label="操作" width="140" fixed="right"
           ><template #default="s"
             ><template v-if="!['approved', 'rejected', 'refunded'].includes(s.row.status)"
-              ><el-button link type="primary" @click="changeStatus(s.row, 'approved')">批准</el-button
-              ><el-button link type="danger" @click="changeStatus(s.row, 'rejected')"
+              ><el-button link type="primary" @click="changeStatus(s.row as Conversion, 'approved')"
+                >批准</el-button
+              ><el-button link type="danger" @click="changeStatus(s.row as Conversion, 'rejected')"
                 >拒绝</el-button
               ></template
             ><span v-else class="muted">已终态</span></template

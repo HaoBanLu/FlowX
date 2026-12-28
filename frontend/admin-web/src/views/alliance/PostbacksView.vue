@@ -2,19 +2,21 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { Channel, PostbackDelivery, PostbackTemplate } from '../../api/types'
 import { useAuthStore } from '../../stores/auth'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
 import { formatTime } from '../../utils/format'
+defineOptions({ name: 'PostbacksView' })
 const auth = useAuthStore(),
-  templates = ref<any[]>([]),
-  deliveries = ref<any[]>([]),
-  channels = ref<any[]>([]),
+  templates = ref<PostbackTemplate[]>([]),
+  deliveries = ref<PostbackDelivery[]>([]),
+  channels = ref<Channel[]>([]),
   drawer = ref(false),
   saving = ref(false),
   tab = ref('templates'),
-  detail = ref<any>(null),
+  detail = ref<PostbackDelivery | null>(null),
   editingId = ref(''),
   form = reactive({ channel_id: '', name: '', url_template: '', http_method: 'GET' })
 async function load() {
@@ -38,7 +40,7 @@ async function save() {
     saving.value = false
   }
 }
-function openTemplate(row?: any) {
+function openTemplate(row?: PostbackTemplate) {
   editingId.value = row?.id || ''
   Object.assign(form, {
     channel_id: row?.channel_id || '',
@@ -48,7 +50,7 @@ function openTemplate(row?: any) {
   })
   drawer.value = true
 }
-async function toggleTemplate(row: any) {
+async function toggleTemplate(row: PostbackTemplate) {
   const status = row.status === 'active' ? 'disabled' : 'active'
   await ElMessageBox.confirm(
     `确认${status === 'active' ? '启用' : '停用'}回传模板“${row.name}”吗？`,
@@ -90,11 +92,11 @@ onMounted(load)
               ><template #default="s"><StatusTag :value="s.row.status" /></template></el-table-column
             ><el-table-column v-if="auth.user?.role_code !== 'channel'" label="操作" width="130" fixed="right"
               ><template #default="s"
-                ><el-button link @click="openTemplate(s.row)">编辑</el-button
+                ><el-button link @click="openTemplate(s.row as PostbackTemplate)">编辑</el-button
                 ><el-button
                   link
                   :type="s.row.status === 'active' ? 'warning' : 'primary'"
-                  @click="toggleTemplate(s.row)"
+                  @click="toggleTemplate(s.row as PostbackTemplate)"
                   >{{ s.row.status === 'active' ? '停用' : '启用' }}</el-button
                 ></template
               ></el-table-column
@@ -162,7 +164,11 @@ onMounted(load)
           >{{ editingId ? '保存' : '创建模板' }}</el-button
         ></template
       ></el-drawer
-    ><el-drawer v-model="detail" title="投递详情" size="min(600px,100%)"
+    ><el-drawer
+      :model-value="!!detail"
+      @update:model-value="detail = null"
+      title="投递详情"
+      size="min(600px,100%)"
       ><el-descriptions v-if="detail" :column="1" border
         ><el-descriptions-item v-for="(v, k) in detail" :key="k" :label="String(k)">{{
           v

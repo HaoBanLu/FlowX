@@ -7,37 +7,16 @@ declare module 'axios' {
   }
 }
 
+// Authentication relies solely on the HttpOnly session cookie set by the control API.
 export const api = axios.create({ baseURL: '/api/v1', timeout: 10_000 })
 
-const accessTokenKey = 'flowx_access_token'
-
-export function getAccessToken() {
-  return localStorage.getItem(accessTokenKey) || sessionStorage.getItem(accessTokenKey)
-}
-
-export function saveAccessToken(token: string, persistent: boolean) {
-  localStorage.removeItem(accessTokenKey)
-  sessionStorage.removeItem(accessTokenKey)
-  if (persistent) {
-    localStorage.setItem(accessTokenKey, token)
-  } else sessionStorage.setItem(accessTokenKey, token)
-}
-
-export function clearAccessToken() {
-  localStorage.removeItem(accessTokenKey)
-  sessionStorage.removeItem(accessTokenKey)
-}
-
-api.interceptors.request.use((config) => {
-  const token = getAccessToken()
-  if (token) config.headers.Authorization = `Bearer ${token}`
-  return config
-})
+const legacyTokenKey = 'flowx_access_token'
+localStorage.removeItem(legacyTokenKey)
+sessionStorage.removeItem(legacyTokenKey)
 
 api.interceptors.response.use(undefined, async (error) => {
   const status = error.response?.status
   if (status === 401 && !error.config?.silent && location.pathname !== '/login') {
-    clearAccessToken()
     location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`)
   } else if (status === 403 && location.pathname !== '/403') {
     location.assign('/403')

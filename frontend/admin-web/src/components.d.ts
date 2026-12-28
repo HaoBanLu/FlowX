@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AccountSecurityDrawer: typeof import('./components/AccountSecurityDrawer.vue')['default']
     CopyText: typeof import('./components/CopyText.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElAvatar: typeof import('element-plus/es')['ElAvatar']
@@ -51,6 +52,7 @@ declare module 'vue' {
     ElTabPane: typeof import('element-plus/es')['ElTabPane']
     ElTabs: typeof import('element-plus/es')['ElTabs']
     ElTag: typeof import('element-plus/es')['ElTag']
+    ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElUpload: typeof import('element-plus/es')['ElUpload']
     ListPagination: typeof import('./components/ListPagination.vue')['default']
     PageHeader: typeof import('./components/PageHeader.vue')['default']
@@ -58,7 +60,9 @@ declare module 'vue' {
     RouterView: typeof import('vue-router')['RouterView']
     SideMenuItem: typeof import('./components/SideMenuItem.vue')['default']
     StatusTag: typeof import('./components/StatusTag.vue')['default']
+    TopMenu: typeof import('./components/TopMenu.vue')['default']
     TrendChart: typeof import('./components/TrendChart.vue')['default']
+    ViewTabs: typeof import('./components/ViewTabs.vue')['default']
   }
   export interface GlobalDirectives {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

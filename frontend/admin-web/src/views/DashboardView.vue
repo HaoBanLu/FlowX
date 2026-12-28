@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { api } from '../api/client'
+import type { ReportOverview, TrendPoint } from '../api/types'
 import PageHeader from '../components/PageHeader.vue'
 import TrendChart from '../components/TrendChart.vue'
 import { formatMoney, formatNumber, formatPercent } from '../utils/format'
-const overview = ref<Record<string, any>>({}),
-  points = ref<any[]>([]),
+defineOptions({ name: 'DashboardView' })
+const overview = ref<Partial<ReportOverview>>({}),
+  points = ref<TrendPoint[]>([]),
   health = ref<Record<string, boolean>>({}),
   alerts = ref<Record<string, number>>({}),
   loading = ref(false)
@@ -109,7 +111,7 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onActivated(load)
 </script>
 <template>
   <div v-loading="loading">
@@ -151,8 +153,11 @@ onMounted(load)
             tabindex="0"
             @click="router.push('/system/status')"
           >
-            <span>{{ dependencyNames[String(name)] || name }}</span
-            ><el-tag :type="ok ? 'success' : 'danger'" effect="light">{{ ok ? '正常' : '异常' }}</el-tag>
+            <span>{{ dependencyNames[String(name)] || name }}</span><el-tag
+              :type="ok ? 'success' : 'danger'"
+              effect="light"
+              >{{ ok ? '正常' : '异常' }}</el-tag
+            >
           </div>
           <el-divider />
           <div
@@ -163,8 +168,7 @@ onMounted(load)
             tabindex="0"
             @click="router.push(item.path)"
           >
-            <span>{{ item.label }}</span
-            ><strong :class="{ danger: item.value > 0 }">{{ item.value }}</strong>
+            <span>{{ item.label }}</span><strong :class="{ danger: item.value > 0 }">{{ item.value }}</strong>
           </div>
           <el-divider />
           <div class="summary-row actionable" role="button" tabindex="0" @click="router.push('/risk/events')">

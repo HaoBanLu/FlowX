@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../../api/client'
+import type { AuditLog, DetailRecord } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import CopyText from '../../components/CopyText.vue'
 import { formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
-const items = ref<any[]>([]),
+defineOptions({ name: 'AuditView' })
+const items = ref<AuditLog[]>([]),
   loading = ref(false),
   drawer = ref(false),
-  selected = ref<any>({}),
+  selected = ref<DetailRecord>({}),
   filter = reactive({ keyword: '', action: '' })
 const visible = computed(() =>
   items.value.filter(
@@ -25,8 +27,8 @@ async function load() {
     loading.value = false
   }
 }
-function inspect(row: any) {
-  selected.value = row
+function inspect(row: AuditLog) {
+  selected.value = { ...row }
   drawer.value = true
 }
 onMounted(load)

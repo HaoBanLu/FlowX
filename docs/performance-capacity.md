@@ -17,7 +17,7 @@ Nginx/LB → traffic-gateway → 本地不可变配置/规则
 
 - 不查询 PostgreSQL、ClickHouse，不同步请求广告主或风险 SaaS。
 - 不在请求内计算历史 CVR/EPC 或建议权重。
-- Valkey 使用长连接池、严格超时和原子 Lua；故障时按链接的受控 Fallback 降级。
+- Valkey 使用长连接池、严格超时和原子 Lua；故障时按链接的受控 Fallback 降级。每次跳转在生成事件前只有一次 Valkey 往返：配额 Lua 和访问频次读取放在同一个管道发送；两个键不在同一哈希槽，不合并成一个脚本，以便将来切换 Cluster。Valkey 出错时按配额已满处理。
 - Kafka 按 `click_id` 分区以分散大渠道和热点链接；客户端异步批量发送，失败回调写错误日志。
 - 第一版没有本地持久事件 WAL。Kafka 长时间故障时跳转可以继续，但不能承诺期间分析事件零丢失；必须监控错误并尽快恢复 Kafka。
 

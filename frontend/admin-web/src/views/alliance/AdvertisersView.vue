@@ -2,11 +2,13 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { Advertiser } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import ListPagination from '../../components/ListPagination.vue'
 import { formatTime } from '../../utils/format'
-const items = ref<any[]>([]),
+defineOptions({ name: 'AdvertisersView' })
+const items = ref<Advertiser[]>([]),
   loading = ref(false),
   drawer = ref(false),
   saving = ref(false),
@@ -24,7 +26,7 @@ async function load() {
     loading.value = false
   }
 }
-function open(item?: any) {
+function open(item?: Advertiser) {
   editing.value = item?.id || null
   Object.assign(form, {
     name: item?.name || '',
@@ -45,7 +47,7 @@ async function save() {
     saving.value = false
   }
 }
-async function toggle(item: any) {
+async function toggle(item: Advertiser) {
   const impact = (await api.get(`/advertisers/${item.id}/impact`)).data.data
   await ElMessageBox.confirm(
     `确认${item.status === 'active' ? '停用' : '启用'}广告主 ${item.name}？关联推广活动 ${impact.offers} 个、推广地址 ${impact.destinations} 个、链接 ${impact.links} 条。`,
@@ -89,11 +91,11 @@ watch(
           ><template #default="s">{{ formatTime(s.row.created_at) }}</template></el-table-column
         ><el-table-column label="操作" width="140" fixed="right"
           ><template #default="s"
-            ><el-button link @click="open(s.row)">编辑</el-button
+            ><el-button link @click="open(s.row as Advertiser)">编辑</el-button
             ><el-button
               link
               :type="s.row.status === 'active' ? 'danger' : 'primary'"
-              @click="toggle(s.row)"
+              @click="toggle(s.row as Advertiser)"
               >{{ s.row.status === 'active' ? '停用' : '启用' }}</el-button
             ></template
           ></el-table-column

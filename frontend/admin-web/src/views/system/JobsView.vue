@@ -2,12 +2,14 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { BatchJob } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
 import ListPagination from '../../components/ListPagination.vue'
-const items = ref<any[]>([]),
+defineOptions({ name: 'JobsView' })
+const items = ref<BatchJob[]>([]),
   loading = ref(false),
   total = ref(0),
   filter = reactive({ status: '', page: 1, page_size: 20 })
@@ -26,7 +28,7 @@ async function cancel(id: string) {
   await api.post(`/jobs/${id}/cancel`)
   await load()
 }
-async function download(v: any) {
+async function download(v: BatchJob) {
   const r = await api.get(`/jobs/${v.id}/download`, { responseType: 'blob' })
   const u = URL.createObjectURL(r.data),
     a = document.createElement('a')
@@ -77,7 +79,11 @@ watch(
         ><el-table-column label="操作" width="120" fixed="right"
           ><template #default="s"
             ><el-button link :disabled="s.row.status !== 'queued'" @click="cancel(s.row.id)">取消</el-button
-            ><el-button link type="primary" :disabled="s.row.status !== 'succeeded'" @click="download(s.row)"
+            ><el-button
+              link
+              type="primary"
+              :disabled="s.row.status !== 'succeeded'"
+              @click="download(s.row as BatchJob)"
               >结果</el-button
             ></template
           ></el-table-column

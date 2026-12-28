@@ -2,15 +2,17 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { Channel, DomainEndpoint, RuleSet, TrackingLink } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
 import ListPagination from '../../components/ListPagination.vue'
+defineOptions({ name: 'SmartLinksView' })
 const navigator = window.navigator
-const items = ref<any[]>([]),
-  channels = ref<any[]>([]),
-  rules = ref<any[]>([]),
-  domains = ref<any[]>([]),
+const items = ref<TrackingLink[]>([]),
+  channels = ref<Channel[]>([]),
+  rules = ref<RuleSet[]>([]),
+  domains = ref<DomainEndpoint[]>([]),
   drawer = ref(false),
   editDrawer = ref(false),
   saving = ref(false),
@@ -51,7 +53,7 @@ async function save() {
     saving.value = false
   }
 }
-async function changeStatus(row: any) {
+async function changeStatus(row: TrackingLink) {
   const next = row.status === 'active' ? 'disabled' : 'active'
   await ElMessageBox.confirm(
     `确认${next === 'active' ? '启用' : '停用'}智能链接 ${row.short_code}？`,
@@ -65,7 +67,7 @@ async function copyLink(url: string) {
   await navigator.clipboard.writeText(url)
   ElMessage.success('已复制')
 }
-function openEdit(row: any) {
+function openEdit(row: TrackingLink) {
   Object.assign(editForm, {
     id: row.id,
     allowed_params: [...(row.allowed_params || [])],
@@ -108,11 +110,11 @@ onMounted(load)
         ><el-table-column label="操作" width="160" fixed="right"
           ><template #default="s"
             ><el-button link type="primary" @click="copyLink(s.row.url)">复制</el-button
-            ><el-button link @click="openEdit(s.row)">配置</el-button
+            ><el-button link @click="openEdit(s.row as TrackingLink)">配置</el-button
             ><el-button
               link
               :type="s.row.status === 'active' ? 'warning' : 'primary'"
-              @click="changeStatus(s.row)"
+              @click="changeStatus(s.row as TrackingLink)"
               >{{ s.row.status === 'active' ? '停用' : '启用' }}</el-button
             ></template
           ></el-table-column
@@ -134,7 +136,7 @@ onMounted(load)
         ><el-form-item label="已发布分发规则" required
           ><el-select v-model="form.rule_set_id"
             ><el-option
-              v-for="x in rules.filter((r: any) => r.status === 'active')"
+              v-for="x in rules.filter((r) => r.status === 'active')"
               :key="x.id"
               :label="x.name"
               :value="x.id" /></el-select></el-form-item

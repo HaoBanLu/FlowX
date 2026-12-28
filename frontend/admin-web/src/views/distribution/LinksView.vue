@@ -2,22 +2,24 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { Channel, DomainEndpoint, Offer, TrackingLink } from '../../api/types'
 import { useAuthStore } from '../../stores/auth'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
 import ListPagination from '../../components/ListPagination.vue'
+defineOptions({ name: 'LinksView' })
 const navigator = window.navigator
 const auth = useAuthStore(),
-  items = ref<any[]>([]),
-  channels = ref<any[]>([]),
-  offers = ref<any[]>([]),
-  domains = ref<any[]>([]),
+  items = ref<TrackingLink[]>([]),
+  channels = ref<Channel[]>([]),
+  offers = ref<Offer[]>([]),
+  domains = ref<DomainEndpoint[]>([]),
   drawer = ref(false),
   batchDrawer = ref(false),
   editDrawer = ref(false),
   saving = ref(false),
-  selected = ref<any[]>([]),
+  selected = ref<TrackingLink[]>([]),
   total = ref(0),
   filter = reactive({ keyword: '', status: '', link_type: 'tracking', page: 1, page_size: 20 })
 const form = reactive({
@@ -65,7 +67,7 @@ async function createBatch() {
     saving.value = false
   }
 }
-async function status(row: any, value: string) {
+async function status(row: TrackingLink, value: string) {
   await ElMessageBox.confirm(
     `确认${value === 'active' ? '启用' : '停用'}链接 ${row.short_code}？`,
     '链接状态',
@@ -86,7 +88,7 @@ async function copyLink(url: string) {
   await navigator.clipboard.writeText(url)
   ElMessage.success('已复制')
 }
-function openEdit(row: any) {
+function openEdit(row: TrackingLink) {
   Object.assign(editForm, {
     id: row.id,
     allowed_params: [...(row.allowed_params || [])],
@@ -151,13 +153,16 @@ watch(
           fixed="right"
           ><template #default="s"
             ><el-button link type="primary" @click="copyLink(s.row.url)">复制</el-button
-            ><el-button v-if="auth.user?.role_code !== 'channel'" link @click="openEdit(s.row)"
+            ><el-button
+              v-if="auth.user?.role_code !== 'channel'"
+              link
+              @click="openEdit(s.row as TrackingLink)"
               >配置</el-button
             ><el-button
               v-if="auth.user?.role_code !== 'channel'"
               link
               :type="s.row.status === 'active' ? 'danger' : 'primary'"
-              @click="status(s.row, s.row.status === 'active' ? 'disabled' : 'active')"
+              @click="status(s.row as TrackingLink, s.row.status === 'active' ? 'disabled' : 'active')"
               >{{ s.row.status === 'active' ? '停用' : '启用' }}</el-button
             ></template
           ></el-table-column

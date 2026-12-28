@@ -1,24 +1,26 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { api } from '../api/client'
-import { formatTime } from '../utils/format'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
+import AccountSecurityDrawer from '../components/AccountSecurityDrawer.vue'
 import SideMenuItem from '../components/SideMenuItem.vue'
+import TopMenu from '../components/TopMenu.vue'
+import ViewTabs from '../components/ViewTabs.vue'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
-const auth = useAuthStore(),
-  ui = useUiStore(),
-  router = useRouter(),
-  route = useRoute()
+import { sideMenuItems } from '../utils/menu'
+const auth = useAuthStore()
+const ui = useUiStore()
+const router = useRouter()
+const route = useRoute()
 const viewportWidth = ref(window.innerWidth)
-const tabsScroller = ref<HTMLElement>()
 const securityDrawer = ref(false)
-const securitySaving = ref(false)
-const securityForm = reactive({ display_name: '', current_password: '', new_password: '' })
-const sessions = ref<any[]>([])
 const mobile = computed(() => viewportWidth.value < 768)
+const mixed = computed(() => ui.layoutMode === 'mixed' && !mobile.value)
+const sideItems = computed(() =>
+  mobile.value ? auth.menuTree : sideMenuItems(auth.menuTree, ui.layoutMode, route.path)
+)
+const showSidebar = computed(() => mobile.value || sideItems.value.length > 0)
 const currentTitle = computed(() =>
   String(route.meta.title || auth.menus.find((item) => item.path === route.path)?.name || 'FlowX')
 )
@@ -41,90 +43,53 @@ async function logout() {
   await auth.logout()
   await router.replace({ path: '/login', query: account ? { account } : undefined })
 }
-async function openSecurity() {
-  Object.assign(securityForm, { display_name: auth.user?.name || '', current_password: '', new_password: '' })
-  securityDrawer.value = true
-  sessions.value = (await api.get('/auth/sessions')).data.data || []
-}
-async function saveSecurity() {
-  securitySaving.value = true
-  try {
-    await api.patch('/auth/profile', securityForm)
-    if (auth.user) auth.user.name = securityForm.display_name
-    securityDrawer.value = false
-    ElMessage.success('账户信息已更新')
-  } finally {
-    securitySaving.value = false
-  }
-}
-async function revokeOthers() {
-  await api.delete('/auth/sessions/others')
-  sessions.value = sessions.value.filter((x) => x.current)
-  ElMessage.success('其他登录会话已退出')
-}
 function refresh() {
   const path = route.fullPath
-  router.replace('/_refresh').then(() => nextTick(() => router.replace(path)))
+  ui.evicted = String(route.name || '')
+  router.replace('/_refresh').then(() =>
+    nextTick(() => {
+      ui.evicted = ''
+      router.replace(path)
+    })
+  )
 }
 async function fullscreen() {
   if (document.fullscreenElement) await document.exitFullscreen()
   else await document.documentElement.requestFullscreen()
 }
-function closeTab(path: string) {
-  const index = ui.visited.findIndex((item) => item.path === path)
-  ui.close(path)
-  if (route.path === path)
-    router.push(ui.visited[Math.min(index, ui.visited.length - 1)]?.path || '/dashboard')
-}
-function closeAllTabs() {
-  ui.closeAll()
-  if (route.path !== '/dashboard') router.push('/dashboard')
-}
-function handleTabCommand(command: string) {
-  if (command === 'refresh') refresh()
-  else if (command === 'close-current') closeTab(route.path)
-  else if (command === 'close-others') ui.closeOthers(route.path)
-  else if (command === 'close-all') closeAllTabs()
-}
-function scrollTabs(direction: number) {
-  tabsScroller.value?.scrollBy({ left: direction * 280, behavior: 'smooth' })
-}
-function onTabsWheel(event: WheelEvent) {
-  if (tabsScroller.value) tabsScroller.value.scrollLeft += event.deltaY || event.deltaX
-}
-function revealActiveTab() {
-  nextTick(() => {
-    tabsScroller.value?.querySelector<HTMLElement>('.view-tab.active')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'nearest',
-      inline: 'nearest'
+function visitCurrent() {
+  if (route.path !== '/_refresh')
+    ui.visit({
+      path: route.path,
+      title: currentTitle.value,
+      name: route.name ? String(route.name) : undefined
     })
-  })
 }
 watch(
   () => route.fullPath,
   () => {
-    if (route.path !== '/_refresh') ui.visit({ path: route.path, title: currentTitle.value })
+    visitCurrent()
     ui.mobileOpen = false
-    revealActiveTab()
   },
   { immediate: true }
 )
 onMounted(async () => {
   if (!auth.user) await auth.loadSession()
   ui.initialize(auth.user?.id)
-  if (route.path !== '/_refresh') ui.visit({ path: route.path, title: currentTitle.value })
-  revealActiveTab()
+  visitCurrent()
   resize()
   window.addEventListener('resize', resize)
 })
 onBeforeUnmount(() => window.removeEventListener('resize', resize))
 </script>
 <template>
-  <div class="admin-shell" :class="{ collapsed: ui.collapsed }">
+  <div
+    class="admin-shell"
+    :class="{ collapsed: ui.collapsed, 'layout-mixed': mixed, 'no-sidebar': !showSidebar }"
+  >
     <div v-if="ui.mobileOpen" class="mobile-mask" @click="ui.mobileOpen = false" />
-    <aside class="sidebar" :class="{ open: ui.mobileOpen }">
-      <div class="brand">
+    <aside v-if="showSidebar" class="sidebar" :class="{ open: ui.mobileOpen }">
+      <div v-if="!mixed" class="brand">
         <span class="brand-mark">F</span><strong v-show="!ui.collapsed || ui.mobileOpen">FlowX</strong>
       </div>
       <el-scrollbar class="menu-scroll"
@@ -134,16 +99,21 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
           :collapse="ui.collapsed && !ui.mobileOpen"
           :collapse-transition="false"
           unique-opened
-          ><SideMenuItem v-for="item in auth.menuTree" :key="item.id" :item="item" /></el-menu
+          ><SideMenuItem v-for="item in sideItems" :key="item.id" :item="item" /></el-menu
       ></el-scrollbar>
-      <div class="sidebar-version" v-show="!ui.collapsed || ui.mobileOpen">FlowX 管理后台</div>
+      <div v-show="!ui.collapsed || ui.mobileOpen" class="sidebar-version">FlowX 管理后台</div>
     </aside>
     <section class="workspace">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn" aria-label="切换菜单" @click="toggleMenu">
-            <Icon :icon="mobile ? 'ep:menu' : ui.collapsed ? 'ep:expand' : 'ep:fold'" /></button
-          ><el-breadcrumb separator="/"
+          <div v-if="mixed" class="brand topbar-brand">
+            <span class="brand-mark">F</span><strong>FlowX</strong>
+          </div>
+          <button v-if="showSidebar" class="icon-btn" aria-label="切换菜单" @click="toggleMenu">
+            <Icon :icon="mobile ? 'ep:menu' : ui.collapsed ? 'ep:expand' : 'ep:fold'" />
+          </button>
+          <TopMenu v-if="mixed" :items="auth.menuTree" />
+          <el-breadcrumb v-else separator="/"
             ><el-breadcrumb-item v-for="item in breadcrumbs" :key="item">{{
               item
             }}</el-breadcrumb-item></el-breadcrumb
@@ -154,110 +124,37 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
             <Icon icon="ep:refresh" /></button
           ><button class="icon-btn hide-mobile" aria-label="全屏" @click="fullscreen">
             <Icon icon="ep:full-screen" /></button
+          ><el-tooltip :content="ui.layoutMode === 'mixed' ? '切换为左侧菜单' : '切换为顶部+左侧菜单'"
+            ><button class="icon-btn hide-mobile" aria-label="切换布局" @click="ui.toggleLayout">
+              <Icon icon="ep:grid" /></button></el-tooltip
           ><button class="icon-btn" aria-label="切换主题" @click="ui.toggleDark">
             <Icon :icon="ui.dark ? 'ep:sunny' : 'ep:moon'" /></button
           ><el-dropdown trigger="click"
             ><button class="user-button">
-              <el-avatar :size="30">{{ auth.user?.name?.slice(0, 1) || 'U' }}</el-avatar
-              ><span class="hide-mobile">{{ auth.user?.name }}</span
+              <el-avatar :size="30">{{ auth.user?.name?.slice(0, 1) || 'U' }}</el-avatar><span
+                class="hide-mobile"
+                >{{ auth.user?.name }}</span
               ><Icon icon="ep:arrow-down" /></button
             ><template #dropdown
               ><el-dropdown-menu
                 ><el-dropdown-item disabled>{{ auth.roleName }}</el-dropdown-item
-                ><el-dropdown-item @click="openSecurity">账户安全</el-dropdown-item
+                ><el-dropdown-item @click="securityDrawer = true">账户安全</el-dropdown-item
                 ><el-dropdown-item divided @click="logout">退出登录</el-dropdown-item></el-dropdown-menu
               ></template
             ></el-dropdown
           >
         </div>
       </header>
-      <nav class="tabsbar" aria-label="页面标签栏">
-        <button class="tab-nav" aria-label="向左滚动标签" @click="scrollTabs(-1)">
-          <Icon icon="ep:arrow-left" />
-        </button>
-        <div ref="tabsScroller" class="tabs-scroll" @wheel.prevent="onTabsWheel">
-          <div class="tabs-track">
-            <div
-              v-for="tab in ui.visited"
-              :key="tab.path"
-              class="view-tab"
-              :class="{ active: route.path === tab.path }"
-              @click="router.push(tab.path)"
-            >
-              <span>{{ tab.title }}</span
-              ><Icon v-if="!tab.pinned" icon="ep:close" @click.stop="closeTab(tab.path)" />
-            </div>
-          </div>
-        </div>
-        <button class="tab-nav" aria-label="向右滚动标签" @click="scrollTabs(1)">
-          <Icon icon="ep:arrow-right" />
-        </button>
-        <el-dropdown trigger="click" @command="handleTabCommand"
-          ><button class="tab-more" aria-label="标签页操作"><Icon icon="ep:more-filled" /></button
-          ><template #dropdown
-            ><el-dropdown-menu
-              ><el-dropdown-item command="refresh">刷新当前</el-dropdown-item
-              ><el-dropdown-item command="close-current" :disabled="route.path === '/dashboard'"
-                >关闭当前</el-dropdown-item
-              ><el-dropdown-item command="close-others" divided>关闭其他</el-dropdown-item
-              ><el-dropdown-item command="close-all">关闭全部</el-dropdown-item></el-dropdown-menu
-            ></template
-          ></el-dropdown
-        >
-      </nav>
+      <ViewTabs @refresh="refresh" />
       <main class="page-main">
-        <router-view v-slot="{ Component }">
-          <component :is="Component" :key="route.fullPath" />
+        <router-view v-slot="{ Component, route: viewRoute }">
+          <keep-alive :include="ui.cachedNames" :max="12">
+            <component :is="Component" :key="viewRoute.path" />
+          </keep-alive>
         </router-view>
       </main>
     </section>
-    <el-drawer v-model="securityDrawer" title="账户安全" size="min(480px, 100%)">
-      <el-form label-position="top">
-        <el-form-item label="显示名称" required
-          ><el-input v-model="securityForm.display_name"
-        /></el-form-item>
-        <el-divider content-position="left">修改密码（可选）</el-divider>
-        <el-form-item label="当前密码"
-          ><el-input
-            v-model="securityForm.current_password"
-            type="password"
-            show-password
-            autocomplete="current-password"
-        /></el-form-item>
-        <el-form-item label="新密码"
-          ><el-input
-            v-model="securityForm.new_password"
-            type="password"
-            show-password
-            autocomplete="new-password"
-            placeholder="至少 12 位"
-        /></el-form-item>
-      </el-form>
-      <el-divider content-position="left">登录会话</el-divider>
-      <div v-for="item in sessions" :key="item.id" class="session-row">
-        <div>
-          <strong>{{ item.current ? '当前会话' : '其他会话' }}</strong>
-          <div class="muted">{{ item.user_agent || '未知浏览器' }}</div>
-          <div class="muted">登录于 {{ formatTime(item.created_at) }}</div>
-        </div>
-        <el-tag :type="item.current ? 'success' : 'info'">{{ item.current ? '当前' : '有效' }}</el-tag>
-      </div>
-      <el-button v-if="sessions.some((x) => !x.current)" type="danger" plain @click="revokeOthers"
-        >退出其他会话</el-button
-      >
-      <template #footer
-        ><el-button @click="securityDrawer = false">取消</el-button
-        ><el-button
-          type="primary"
-          :loading="securitySaving"
-          :disabled="
-            !securityForm.display_name || (!!securityForm.new_password && !securityForm.current_password)
-          "
-          @click="saveSecurity"
-          >保存</el-button
-        ></template
-      >
-    </el-drawer>
+    <AccountSecurityDrawer v-model="securityDrawer" />
   </div>
 </template>
 <style scoped>
@@ -288,6 +185,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
   gap: 11px;
   padding: 0 20px;
   overflow: hidden;
+}
+.topbar-brand {
+  flex: none;
+  padding: 0 12px 0 0;
 }
 .brand-mark {
   display: grid;
@@ -330,13 +231,6 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
   font-size: 11px;
   white-space: nowrap;
 }
-.session-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--flowx-border);
-}
 .workspace {
   min-height: 100vh;
   margin-left: 240px;
@@ -344,6 +238,9 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
 }
 .collapsed .workspace {
   margin-left: 72px;
+}
+.no-sidebar .workspace {
+  margin-left: 0;
 }
 .topbar {
   position: sticky;
@@ -353,10 +250,22 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   background: var(--flowx-header);
   border-bottom: 1px solid var(--flowx-border);
   backdrop-filter: blur(12px);
   z-index: 20;
+}
+.layout-mixed .topbar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 40;
+}
+.layout-mixed .sidebar {
+  top: 64px;
+}
+.layout-mixed .workspace {
+  padding-top: 64px;
 }
 .topbar-left,
 .topbar-actions,
@@ -365,10 +274,15 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
   align-items: center;
   gap: 12px;
 }
+.topbar-left {
+  flex: 1;
+  min-width: 0;
+}
+.topbar-actions {
+  flex: none;
+}
 .icon-btn,
-.user-button,
-.tab-nav,
-.tab-more {
+.user-button {
   border: 0;
   background: transparent;
   color: var(--flowx-text);
@@ -377,6 +291,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
 .icon-btn {
   width: 38px;
   height: 38px;
+  flex: none;
   display: grid;
   place-items: center;
   border-radius: 9px;
@@ -391,81 +306,9 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
   padding: 0 6px;
   border-radius: 10px;
 }
-.tabsbar {
-  height: 42px;
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 32px 36px;
-  align-items: center;
-  gap: 3px;
-  padding: 0 8px;
-  background: var(--flowx-card);
-  border-bottom: 1px solid var(--flowx-border);
-  overflow: hidden;
-}
-.tabs-scroll {
-  overflow-x: auto;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
-}
-.tabs-scroll::-webkit-scrollbar {
-  display: none;
-}
-.tabs-track {
-  height: 42px;
-  min-width: max-content;
-  display: flex;
-  align-items: end;
-  gap: 5px;
-  padding-top: 6px;
-}
-.tab-nav,
-.tab-more {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  font-size: 15px;
-}
-.tab-nav:hover,
-.tab-more:hover {
-  color: var(--flowx-primary);
-  background: var(--flowx-bg);
-}
-.view-tab {
-  height: 36px;
-  min-width: max-content;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid transparent;
-  border-radius: 8px 8px 0 0;
-  color: var(--flowx-muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-.view-tab.active {
-  color: var(--flowx-primary);
-  background: var(--flowx-bg);
-  border-color: var(--flowx-border);
-  border-bottom-color: var(--flowx-bg);
-}
 .page-main {
   padding: 22px;
   min-width: 0;
-}
-.fade-slide-enter-active,
-.fade-slide-leave-active {
-  transition: all 0.15s;
-}
-.fade-slide-enter-from {
-  opacity: 0;
-  transform: translateX(8px);
-}
-.fade-slide-leave-to {
-  opacity: 0;
-  transform: translateX(-5px);
 }
 .mobile-mask {
   display: none;
@@ -496,13 +339,6 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
   }
   .topbar :deep(.el-breadcrumb),
   .hide-mobile {
-    display: none;
-  }
-  .tabsbar {
-    grid-template-columns: minmax(0, 1fr) 36px;
-    padding: 0 6px;
-  }
-  .tab-nav {
     display: none;
   }
   .page-main {

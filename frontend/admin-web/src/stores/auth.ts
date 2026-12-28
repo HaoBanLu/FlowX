@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { api, clearAccessToken, saveAccessToken } from '../api/client'
+import { api } from '../api/client'
 
 export interface User {
   id: string
@@ -47,7 +47,6 @@ export const useAuthStore = defineStore('auth', {
   actions: {
     async login(username: string, password: string, remember: boolean) {
       const { data } = await api.post('/auth/login', { username, password, remember })
-      saveAccessToken(data.data.access_token, remember)
       this.user = data.data.user
       await this.loadMenus()
     },
@@ -70,10 +69,9 @@ export const useAuthStore = defineStore('auth', {
       try {
         await api.post('/auth/logout')
       } finally {
-        clearAccessToken()
+        this.user = null
+        this.menus = []
       }
-      this.user = null
-      this.menus = []
     }
   }
 })

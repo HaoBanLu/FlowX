@@ -267,7 +267,10 @@ func (s *Service) redirect(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"code": "TRAFFIC_REJECTED", "reason": "offer_blacklist"})
 		return
 	}
-	if allowed, _ := s.redis.Eval(c, quotaScript, []string{"fx:quota:" + link.OfferID + ":" + start.UTC().Format("20060102")}, link.DailyClickCap, link.DailyConversionCap, link.DailyBudgetMicros, link.ChargeMicros, 172800).Int(); allowed == 0 {
+	day := start.UTC().Format("20060102")
+	freqKey := "fx:freq:subject:" + subject + ":" + day
+	allowed, visits := s.quotaAndVisits(c, link, "fx:quota:"+link.OfferID+":"+day, freqKey)
+	if !allowed {
 		if safeFallback(link.FallbackURL, c.Query("flowx_tb")) {
 			u, _ := url.Parse(link.FallbackURL)
 			q := u.Query()
@@ -290,8 +293,7 @@ func (s *Service) redirect(c *gin.Context) {
 	target.RawQuery = q.Encode()
 	iphash := digest(s.salt, ip)
 	risk, riskReasons := riskAssessment(c, ip)
-	freqKey := "fx:freq:subject:" + subject + ":" + start.UTC().Format("20060102")
-	if visits, _ := s.redis.Get(c, freqKey).Int64(); visits >= 20 {
+	if visits >= 20 {
 		risk = min(uint8(100), risk+25)
 		riskReasons = append(riskReasons, "high_subject_frequency")
 	}
@@ -319,6 +321,19 @@ func (s *Service) redirect(c *gin.Context) {
 		}
 	})
 	c.Redirect(http.StatusFound, target.String())
+}
+
+// quotaAndVisits reserves today's offer quota and reads the subject's visit count in one pipelined round trip.
+// The keys hash to different slots, so they must stay separate commands rather than one script.
+// Any Valkey error denies the quota, preserving the fail-closed cap behavior.
+func (s *Service) quotaAndVisits(ctx context.Context, link Link, quotaKey, freqKey string) (bool, int64) {
+	pipe := s.redis.Pipeline()
+	quota := pipe.Eval(ctx, quotaScript, []string{quotaKey}, link.DailyClickCap, link.DailyConversionCap, link.DailyBudgetMicros, link.ChargeMicros, 172800)
+	visits := pipe.Get(ctx, freqKey)
+	_, _ = pipe.Exec(ctx)
+	allowed, err := quota.Int()
+	n, _ := visits.Int64()
+	return err == nil && allowed == 1, n
 }
 
 func (s *Service) riskBlocked(subjectType, value string, link Link) bool {

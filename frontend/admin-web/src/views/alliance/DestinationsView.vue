@@ -2,11 +2,13 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import type { Destination, Offer } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
-const offers = ref<any[]>([]),
-  items = ref<any[]>([]),
+defineOptions({ name: 'DestinationsView' })
+const offers = ref<Offer[]>([]),
+  items = ref<Destination[]>([]),
   offerId = ref(''),
   drawer = ref(false),
   editingId = ref(''),
@@ -38,7 +40,7 @@ async function save() {
     saving.value = false
   }
 }
-function open(row?: any) {
+function open(row?: Destination) {
   editingId.value = row?.id || ''
   Object.assign(
     form,
@@ -76,7 +78,7 @@ onMounted(init)
           width="170"
           fixed="right"
           ><template #default="s"
-            ><el-button link type="primary" @click="open(s.row)">编辑</el-button
+            ><el-button link type="primary" @click="open(s.row as Destination)">编辑</el-button
             ><el-button link type="primary" @click="health(s.row.id)">健康检查</el-button></template
           ></el-table-column
         ><template #empty><el-empty description="当前推广活动暂无推广地址" /></template></el-table></el-card

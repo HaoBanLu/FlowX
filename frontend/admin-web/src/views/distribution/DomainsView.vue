@@ -2,16 +2,18 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import type { DetailRecord, DomainEndpoint } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatTime } from '../../utils/format'
 import ListPagination from '../../components/ListPagination.vue'
-const items = ref<any[]>([]),
+defineOptions({ name: 'DomainsView' })
+const items = ref<DomainEndpoint[]>([]),
   drawer = ref(false),
   editingId = ref(''),
   loading = ref(false),
   saving = ref(false),
-  detail = ref<any>(null),
+  detail = ref<DetailRecord | null>(null),
   total = ref(0),
   page = ref(1),
   pageSize = ref(20)
@@ -40,12 +42,12 @@ async function save() {
     saving.value = false
   }
 }
-function open(row?: any) {
+function open(row?: DomainEndpoint) {
   editingId.value = row?.id || ''
   Object.assign(form, row || { hostname: '', port: 443, tls_enabled: true })
   drawer.value = true
 }
-async function check(row: any) {
+async function check(row: DomainEndpoint) {
   const r = await api.post(`/domain-endpoints/${row.id}/health-check`)
   detail.value = { ...row, ...r.data.data }
   ElMessage.success('检测完成')
@@ -80,8 +82,10 @@ onMounted(load)
           ><template #default="s">{{ formatTime(s.row.certificate_expires_at) }}</template></el-table-column
         ><el-table-column label="操作" width="160" fixed="right"
           ><template #default="s"
-            ><el-button link type="primary" @click="open(s.row)">编辑</el-button
-            ><el-button link type="primary" @click="check(s.row)">立即检查</el-button></template
+            ><el-button link type="primary" @click="open(s.row as DomainEndpoint)">编辑</el-button
+            ><el-button link type="primary" @click="check(s.row as DomainEndpoint)"
+              >立即检查</el-button
+            ></template
           ></el-table-column
         ><template #empty><el-empty description="暂无域名端点" /></template></el-table
       ><ListPagination
@@ -106,7 +110,11 @@ onMounted(load)
           >保存并检测</el-button
         ></template
       ></el-drawer
-    ><el-drawer v-model="detail" title="端点检测结果" size="min(520px,100%)"
+    ><el-drawer
+      :model-value="!!detail"
+      @update:model-value="detail = null"
+      title="端点检测结果"
+      size="min(520px,100%)"
       ><el-descriptions v-if="detail" :column="1" border
         ><el-descriptions-item v-for="(v, k) in detail" :key="k" :label="String(k)">{{
           v

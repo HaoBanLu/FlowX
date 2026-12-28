@@ -32,7 +32,8 @@ test.beforeEach(async ({ page }) => {
     .getByPlaceholder('密码')
     .fill(process.env.FLOWX_E2E_PASSWORD || 'replace-with-strong-local-password')
   await page.getByRole('button', { name: '登录' }).click()
-  await expect(page).toHaveURL(/dashboard/)
+  // Password hashing is deliberately slow; a busy machine can exceed the default 5s expect timeout.
+  await expect(page).toHaveURL(/dashboard/, { timeout: 60_000 })
 })
 
 test('all authorized routes render without page exceptions', async ({ page }) => {
@@ -46,6 +47,50 @@ test('all authorized routes render without page exceptions', async ({ page }) =>
   expect(errors).toEqual([])
 })
 
+test('browser storage never holds the access token', async ({ page }) => {
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
+  expect(stored).not.toContain('flowx_access_token')
+  expect(stored).not.toMatch(/eyJ[\w-]+\.[\w-]+\.[\w-]+/)
+})
+
+test('mixed layout switches side menu by top menu and can fall back to side layout', async ({
+  page,
+  isMobile
+}) => {
+  test.skip(isMobile, 'phones always use the drawer menu')
+  await page.goto('/dashboard')
+  const topMenu = page.locator('.top-menu')
+  await expect(topMenu).toBeVisible()
+  await expect(page.locator('.sidebar')).toHaveCount(0)
+
+  await topMenu.getByText('联盟管理').click()
+  await expect(page).toHaveURL(/\/alliance\//)
+  await expect(page.locator('.sidebar')).toContainText('广告主')
+  await expect(page.locator('.sidebar')).not.toContainText('跟踪链接')
+
+  await page.getByRole('button', { name: '切换布局' }).click()
+  await expect(topMenu).toHaveCount(0)
+  await expect(page.locator('.sidebar')).toContainText('流量分发')
+  await page.reload()
+  await expect(page.locator('.top-menu')).toHaveCount(0)
+  await page.getByRole('button', { name: '切换布局' }).click()
+  await expect(page.locator('.top-menu')).toBeVisible()
+})
+
+test('view tabs keep page state until the tab is refreshed', async ({ page }) => {
+  await page.goto('/alliance/advertisers')
+  const nameFilter = page.locator('.page-main .el-form-item').filter({ hasText: '名称' }).locator('input')
+  await nameFilter.fill('keepalive-check')
+  await page.locator('.view-tab').filter({ hasText: '工作台' }).click()
+  await expect(page).toHaveURL(/dashboard/)
+  await page.locator('.view-tab').filter({ hasText: '广告主' }).click()
+  await expect(nameFilter).toHaveValue('keepalive-check')
+
+  await page.getByRole('button', { name: '标签页操作' }).click()
+  await page.getByRole('menuitem', { name: '刷新当前' }).click()
+  await expect(nameFilter).toHaveValue('')
+})
+
 test('responsive shell has no page-level horizontal overflow', async ({ page, isMobile }) => {
   await page.goto('/dashboard')
   const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -53,5 +98,7 @@ test('responsive shell has no page-level horizontal overflow', async ({ page, is
   if (isMobile) {
     await page.getByRole('button', { name: '切换菜单' }).click()
     await expect(page.locator('.mobile-mask')).toBeVisible()
+    await expect(page.locator('.top-menu')).toHaveCount(0)
+    await expect(page.locator('.sidebar.open')).toContainText('系统管理')
   }
 })

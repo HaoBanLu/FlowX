@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../../api/client'
+import type { Channel, Offer, TrackingLink, TrendPoint } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import TrendChart from '../../components/TrendChart.vue'
 import { useAuthStore } from '../../stores/auth'
+defineOptions({ name: 'ReportsView' })
 const auth = useAuthStore()
 const range = ref('24h'),
   loading = ref(false),
-  points = ref<any[]>([]),
-  channels = ref<any[]>([]),
-  offers = ref<any[]>([]),
-  links = ref<any[]>([])
+  points = ref<TrendPoint[]>([]),
+  channels = ref<Channel[]>([]),
+  offers = ref<Offer[]>([]),
+  links = ref<TrackingLink[]>([])
 const filter = reactive({ channel_id: '', offer_id: '', link_id: '' })
 const labels = computed(() =>
   points.value.map((item) =>

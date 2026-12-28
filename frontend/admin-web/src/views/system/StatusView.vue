@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onActivated, ref } from 'vue'
 import { Icon } from '@iconify/vue'
 import { api } from '../../api/client'
+import type { SystemStatus } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import { formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
-const data = ref<any>({ dependencies: {} }),
+defineOptions({ name: 'StatusView' })
+const data = ref<SystemStatus>({ dependencies: {} }),
   loading = ref(false)
 async function load() {
   loading.value = true
@@ -15,7 +17,7 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onActivated(load)
 </script>
 <template>
   <div>

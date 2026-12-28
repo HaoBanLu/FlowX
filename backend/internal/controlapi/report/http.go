@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"flowx/backend/internal/controlapi/auth"
+	"flowx/backend/pkg/platform/analyticsdb"
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -16,28 +17,24 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// summaryCacheTTL stays well below the 30-second report visibility target.
+const summaryCacheTTL = 15 * time.Second
+
 type Handler struct {
 	ch     clickhouse.Conn
 	pg     *pgxpool.Pool
 	cancel context.CancelFunc
+	cache  *resultCache
 }
 
 func New(pg *pgxpool.Pool) (*Handler, error) {
-	opt, err := clickhouse.ParseDSN(os.Getenv("FLOWX_CLICKHOUSE_DSN"))
+	ch, err := analyticsdb.Open(context.Background(), os.Getenv("FLOWX_CLICKHOUSE_DSN"))
 	if err != nil {
-		slog.Error("overview query failed", "error", err)
-		return nil, err
-	}
-	ch, err := clickhouse.Open(opt)
-	if err != nil {
-		slog.Error("click list query failed", "error", err)
-		return nil, err
-	}
-	if err = ch.Ping(context.Background()); err != nil {
+		slog.Error("report analytics connection failed", "error", err)
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &Handler{ch: ch, pg: pg, cancel: cancel}
+	h := &Handler{ch: ch, pg: pg, cancel: cancel, cache: newResultCache(summaryCacheTTL)}
 	go h.exportLoop(ctx)
 	return h, nil
 }
@@ -60,11 +57,30 @@ type trendPoint struct {
 	Profit         string    `json:"profit"`
 }
 
+// cachedSummary shares one query per user scope and filter set; the shared load must not die with the first caller's request.
+func (h *Handler) cachedSummary(c *gin.Context, kind, scope string, load func(context.Context) (any, error)) {
+	data, err := h.cache.get(kind+"|"+scope+"|"+c.Request.URL.RawQuery, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 30*time.Second)
+		defer cancel()
+		return load(ctx)
+	})
+	if err != nil {
+		slog.Error("report summary query failed", "kind", kind, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"code": "ANALYTICS_ERROR"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"code": "OK", "data": data})
+}
+
 func (h *Handler) trends(c *gin.Context) {
 	scope, yes := h.scope(c)
 	if !yes {
 		return
 	}
+	h.cachedSummary(c, "trends", scope, func(ctx context.Context) (any, error) { return h.loadTrends(ctx, c, scope) })
+}
+
+func (h *Handler) loadTrends(ctx context.Context, c *gin.Context, scope string) ([]trendPoint, error) {
 	from, to := rangeTime(c)
 	offer, link := c.Query("offer_id"), c.Query("link_id")
 	from = from.Truncate(time.Hour)
@@ -73,10 +89,9 @@ func (h *Handler) trends(c *gin.Context) {
 	for at := from; at.Before(to); at = at.Add(time.Hour) {
 		points[at] = &trendPoint{Bucket: at, Revenue: "0", Cost: "0", Profit: "0"}
 	}
-	rows, err := h.ch.Query(c, `SELECT toStartOfHour(event_time),count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?))AND(?='' OR offer_id=toUUIDOrZero(?))AND(?='' OR link_id=toUUIDOrZero(?)) GROUP BY 1 ORDER BY 1`, from, to, scope, scope, offer, offer, link, link)
+	rows, err := h.ch.Query(ctx, `SELECT toStartOfHour(event_time),count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?))AND(?='' OR offer_id=toUUIDOrZero(?))AND(?='' OR link_id=toUUIDOrZero(?)) GROUP BY 1 ORDER BY 1`, from, to, scope, scope, offer, offer, link, link)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "ANALYTICS_ERROR"})
-		return
+		return nil, err
 	}
 	for rows.Next() {
 		var bucket time.Time
@@ -90,7 +105,7 @@ func (h *Handler) trends(c *gin.Context) {
 		}
 	}
 	rows.Close()
-	pgRows, err := h.pg.Query(c, `SELECT date_trunc('hour',occurred_at),count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND($4='' OR offer_id=$4::uuid)AND($5='' OR link_id=$5::uuid)AND status='approved' GROUP BY 1`, from, to, scope, offer, link)
+	pgRows, err := h.pg.Query(ctx, `SELECT date_trunc('hour',occurred_at),count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND($4='' OR offer_id=$4::uuid)AND($5='' OR link_id=$5::uuid)AND status='approved' GROUP BY 1`, from, to, scope, offer, link)
 	if err == nil {
 		for pgRows.Next() {
 			var bucket time.Time
@@ -114,7 +129,7 @@ func (h *Handler) trends(c *gin.Context) {
 		p.Profit = r.Sub(co).String()
 		result = append(result, *p)
 	}
-	c.JSON(http.StatusOK, gin.H{"code": "OK", "data": result})
+	return result, nil
 }
 
 func addDecimalStrings(left, right string) string {
@@ -159,19 +174,21 @@ func (h *Handler) overview(c *gin.Context) {
 	if !yes {
 		return
 	}
+	h.cachedSummary(c, "overview", scope, func(ctx context.Context) (any, error) { return h.loadOverview(ctx, c, scope) })
+}
+
+func (h *Handler) loadOverview(ctx context.Context, c *gin.Context, scope string) (gin.H, error) {
 	from, to := rangeTime(c)
 	offer, link := c.Query("offer_id"), c.Query("link_id")
 	var clicks, uv, risky uint64
 	var revenue, cost string
-	err := h.ch.QueryRow(c, `SELECT count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)),countIf(risk_score>=70) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?))`, from, to, scope, scope, offer, offer, link, link).Scan(&clicks, &uv, &revenue, &cost, &risky)
+	err := h.ch.QueryRow(ctx, `SELECT count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)),countIf(risk_score>=70) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?))`, from, to, scope, scope, offer, offer, link, link).Scan(&clicks, &uv, &revenue, &cost, &risky)
 	if err != nil {
-		slog.Error("overview query failed", "error", err)
-		c.JSON(500, gin.H{"code": "ANALYTICS_ERROR"})
-		return
+		return nil, err
 	}
 	var conversions int64
 	var conversionRevenue, conversionCost string
-	_ = h.pg.QueryRow(c, `SELECT count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND($4='' OR offer_id=$4::uuid)AND status='approved'`, from, to, scope, offer).Scan(&conversions, &conversionRevenue, &conversionCost)
+	_ = h.pg.QueryRow(ctx, `SELECT count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND($4='' OR offer_id=$4::uuid)AND status='approved'`, from, to, scope, offer).Scan(&conversions, &conversionRevenue, &conversionCost)
 	r, _ := decimal.NewFromString(revenue)
 	cr, _ := decimal.NewFromString(conversionRevenue)
 	co, _ := decimal.NewFromString(cost)
@@ -179,7 +196,7 @@ func (h *Handler) overview(c *gin.Context) {
 	revenue = r.Add(cr).String()
 	cost = co.Add(cc).String()
 	profit, epc, cvr, roi := financialMetrics(revenue, cost, clicks, conversions)
-	c.JSON(200, gin.H{"code": "OK", "data": gin.H{"clicks": clicks, "unique_visitors": uv, "conversions": conversions, "revenue": revenue, "cost": cost, "profit": profit, "epc": epc, "cvr": cvr, "roi": roi, "risk_clicks": risky, "from": from, "to": to}})
+	return gin.H{"clicks": clicks, "unique_visitors": uv, "conversions": conversions, "revenue": revenue, "cost": cost, "profit": profit, "epc": epc, "cvr": cvr, "roi": roi, "risk_clicks": risky, "from": from, "to": to}, nil
 }
 func (h *Handler) clicks(c *gin.Context) {
 	scope, yes := h.scope(c)

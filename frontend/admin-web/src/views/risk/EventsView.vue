@@ -2,14 +2,16 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { RiskEvent } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import CopyText from '../../components/CopyText.vue'
 import { formatTime } from '../../utils/format'
+defineOptions({ name: 'EventsView' })
 
-const items = ref<any[]>([])
+const items = ref<RiskEvent[]>([])
 const loading = ref(false)
 const total = ref(0)
-const detail = ref<any>()
+const detail = ref<RiskEvent>()
 const drawer = ref(false)
 const saving = ref(false)
 const filter = reactive({ page: 1, page_size: 20, min_risk: 70, channel_id: '', offer_id: '', reason: '' })
@@ -23,6 +25,7 @@ const reasonLabels: Record<string, string> = {
   ip_frequency: 'IP 访问过频',
   blacklisted: '命中黑名单'
 }
+const dispositionLabels: Record<string, string> = { observe: '观察', allow: '放行', block: '拦截' }
 
 async function load() {
   loading.value = true
@@ -34,7 +37,7 @@ async function load() {
     loading.value = false
   }
 }
-async function open(row: any) {
+async function open(row: RiskEvent) {
   detail.value = row
   review.disposition = row.review?.disposition || 'observe'
   review.note = row.review?.note || ''
@@ -43,7 +46,7 @@ async function open(row: any) {
 async function saveReview() {
   saving.value = true
   try {
-    await api.post(`/risk/events/${detail.value.click_id}/review`, review)
+    await api.post(`/risk/events/${detail.value!.click_id}/review`, review)
     ElMessage.success('风险处置已保存')
     drawer.value = false
     await load()
@@ -56,9 +59,9 @@ async function addBlacklist() {
   await api.post('/risk-lists', {
     list_type: 'black',
     subject_type: 'subject',
-    value: detail.value.subject_id,
+    value: detail.value!.subject_id,
     scope_type: 'global',
-    reason: `风险事件 ${detail.value.click_id}`
+    reason: `风险事件 ${detail.value!.click_id}`
   })
   review.disposition = 'block'
   review.note = review.note || '已加入匿名用户黑名单'
@@ -117,12 +120,12 @@ onMounted(load)
         <el-table-column prop="browser" label="浏览器" width="130" />
         <el-table-column label="处置" width="100"
           ><template #default="s">{{
-            ({ observe: '观察', allow: '放行', block: '拦截' } as any)[s.row.review?.disposition] || '待复核'
+            dispositionLabels[s.row.review?.disposition] || '待复核'
           }}</template></el-table-column
         >
         <el-table-column label="操作" width="90" fixed="right"
           ><template #default="s"
-            ><el-button link type="primary" @click.stop="open(s.row)">复核</el-button></template
+            ><el-button link type="primary" @click.stop="open(s.row as RiskEvent)">复核</el-button></template
           ></el-table-column
         >
         <template #empty><el-empty description="当前条件下没有风险事件" /></template>

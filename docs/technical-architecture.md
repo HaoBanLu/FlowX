@@ -4,7 +4,7 @@
 
 | 层 | 选型 | 用途 |
 |---|---|---|
-| 管理前端 | Art Design Pro v3.0.2、Vue 3、TypeScript、Vite、Element Plus | 成熟后台壳层、响应式菜单、主题、标签页和业务页懒加载 |
+| 管理前端 | Art Design Pro v3.0.2、Vue 3.5、TypeScript 6.0、Vite 8（Rolldown）、Element Plus 2.14、Pinia 4、Vue Router 5 | 成熟后台壳层、可切换菜单布局、主题、带页面缓存的标签页和业务页懒加载 |
 | 管理 API | Go 1.26、Gin、pgx | 低依赖的 JSON API、JWT/RBAC、事务业务 |
 | 跳转网关 | Go 1.26、Gin | 本地规则快照、Valkey 原子配额、低延迟 302 |
 | 事件消费者 | Go、franz-go、ClickHouse Go Driver | Kafka 批消费、死信、ClickHouse 批写 |
@@ -16,7 +16,9 @@
 | 迁移 | Goose | PostgreSQL 与 ClickHouse 独立顺序迁移 |
 | 交付 | Docker Compose、Jenkins | 本地热更新、生产镜像、迁移和冒烟 |
 
-管理后台固定借鉴 Art Design Pro v3.0.2（commit `d224dd4504e23cdf230b242a7f78eb089efdbee5`）的布局与交互，保留 MIT License，只移植 FlowX 需要的侧栏、面包屑、多标签页、主题、响应式布局和公共页面能力，不携带演示业务、国际化、商城、聊天或装饰功能。业务 API 与服务端 RBAC 仍由 FlowX 控制；未引入 GORM、Casbin 或后台代码生成器。
+管理后台固定借鉴 Art Design Pro v3.0.2（commit `d224dd4504e23cdf230b242a7f78eb089efdbee5`）的布局与交互，保留 MIT License，只移植 FlowX 需要的侧栏、顶部一级菜单（混合布局）、面包屑、多标签页、主题、响应式布局和公共页面能力，不携带演示业务、国际化、商城、聊天或装饰功能。业务 API 与服务端 RBAC 仍由 FlowX 控制；未引入 GORM、Casbin 或后台代码生成器。
+
+前端版本说明：TypeScript 暂固定在 6.0.x。TypeScript 7 已发布，但 `typescript-eslint` 8.x 的对等依赖要求 `<6.1.0`，升级会让 ESLint 类型规则失效；待 `typescript-eslint` 支持后再升级，期间不降低 `vue-tsc` 的检查强度。接口响应类型集中在 `frontend/admin-web/src/api/types.ts`，ESLint 禁止显式 `any`。浏览器端不保存访问令牌，完全依赖后端下发的 `HttpOnly` Cookie。
 
 ## 2. 工程边界
 
@@ -69,6 +71,7 @@ Kafka → event-worker → ClickHouse 明细/聚合/归因索引
 - Kafka 客户端异步批量发送；回调记录最终失败。第一版没有磁盘 WAL，Kafka 长故障时不承诺事件零丢失。
 - consumer 累积批次写入 ClickHouse，成功后手工提交位点；不可解析事件进入 `.dlq`。
 - ClickHouse 只处理追加分析，不进入业务事务；PostgreSQL 使用约束保证订单、短码、任务幂等。
+- 工作台概览和趋势接口按用户数据范围与筛选条件在 control-api 进程内缓存 15 秒，同一时刻的相同查询只执行一次；查询失败不缓存。这两个汇总数字最多比明细晚 15 秒；点击明细和转化列表不缓存。
 - 外部目标和 Postback 使用 DNS 重绑定防护、私网阻断、固定超时、受控重试。
 
 性能目标和已测结果见 [performance-capacity.md](performance-capacity.md)。

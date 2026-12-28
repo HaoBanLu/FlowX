@@ -2,14 +2,16 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
 import { api } from '../../api/client'
+import type { BackupSet, RestoreJob } from '../../api/types'
 import CopyText from '../../components/CopyText.vue'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatBytes, formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
+defineOptions({ name: 'BackupsView' })
 const tab = ref('backups'),
-  backups = ref<any[]>([]),
-  restores = ref<any[]>([]),
+  backups = ref<BackupSet[]>([]),
+  restores = ref<RestoreJob[]>([]),
   loading = ref(false),
   uploading = ref(false)
 async function load() {
@@ -49,7 +51,7 @@ async function upload(options: UploadRequestOptions) {
     uploading.value = false
   }
 }
-async function restore(item: any) {
+async function restore(item: BackupSet) {
   await ElMessageBox.confirm(
     '恢复属于高风险操作。任务创建后必须由另一位管理员审批，并先完成隔离验证。',
     '申请恢复',
@@ -60,7 +62,7 @@ async function restore(item: any) {
   tab.value = 'restores'
   await load()
 }
-async function approve(item: any) {
+async function approve(item: RestoreJob) {
   await ElMessageBox.confirm('确认以另一管理员身份批准此恢复任务？', '审批恢复', { type: 'warning' })
   await api.post(`/restores/${item.id}/approve`)
   await load()
@@ -107,7 +109,7 @@ onMounted(load)
                   link
                   type="danger"
                   :disabled="scope.row.status !== 'completed'"
-                  @click="restore(scope.row)"
+                  @click="restore(scope.row as BackupSet)"
                   >申请恢复</el-button
                 ></template
               ></el-table-column
@@ -133,7 +135,7 @@ onMounted(load)
                   link
                   type="primary"
                   :disabled="scope.row.status !== 'pending_approval'"
-                  @click="approve(scope.row)"
+                  @click="approve(scope.row as RestoreJob)"
                   >审批</el-button
                 ></template
               ></el-table-column

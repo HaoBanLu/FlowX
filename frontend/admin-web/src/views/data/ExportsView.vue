@@ -2,11 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import type { ExportTask } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
-const items = ref<any[]>([]),
+defineOptions({ name: 'ExportsView' })
+const items = ref<ExportTask[]>([]),
   busy = ref(false),
   status = ref('')
 const visible = computed(() => items.value.filter((x) => !status.value || x.status === status.value))
@@ -23,7 +25,7 @@ async function create(type: 'clicks' | 'conversions') {
     busy.value = false
   }
 }
-async function download(v: any) {
+async function download(v: ExportTask) {
   const r = await api.get(`/exports/${v.id}/download`, { responseType: 'blob' }),
     u = URL.createObjectURL(r.data),
     a = document.createElement('a')
@@ -70,7 +72,11 @@ onMounted(load)
           min-width="180"
           show-overflow-tooltip /><el-table-column label="操作" width="90" fixed="right"
           ><template #default="s"
-            ><el-button link type="primary" :disabled="s.row.status !== 'succeeded'" @click="download(s.row)"
+            ><el-button
+              link
+              type="primary"
+              :disabled="s.row.status !== 'succeeded'"
+              @click="download(s.row as ExportTask)"
               >下载</el-button
             ></template
           ></el-table-column

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../../api/client'
+import type { ClickRow, DetailRecord } from '../../api/types'
 import CopyText from '../../components/CopyText.vue'
 import PageHeader from '../../components/PageHeader.vue'
 import { formatTime } from '../../utils/format'
 import ListPagination from '../../components/ListPagination.vue'
-const items = ref<any[]>([]),
+defineOptions({ name: 'ClicksView' })
+const items = ref<ClickRow[]>([]),
   loading = ref(false),
   drawer = ref(false),
-  selected = ref<any>({}),
+  selected = ref<DetailRecord>({}),
   total = ref(0),
   dateRange = ref<string[]>([])
 const filter = reactive({ click_id: '', device: '', min_risk: 0, from: '', to: '', page: 1, page_size: 20 })
@@ -22,8 +24,8 @@ async function load() {
     loading.value = false
   }
 }
-async function inspect(row: any) {
-  selected.value = row
+async function inspect(row: ClickRow) {
+  selected.value = { ...row }
   try {
     selected.value = (await api.get(`/trace/${row.click_id}`)).data.data || row
   } catch {

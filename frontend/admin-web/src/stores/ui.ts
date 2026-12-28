@@ -1,11 +1,15 @@
 import { defineStore } from 'pinia'
+import type { LayoutMode } from '../utils/menu'
 export interface VisitedView {
   path: string
   title: string
+  name?: string
   pinned?: boolean
 }
 const maxVisitedTabs = 12
-const fallbackTabs: VisitedView[] = [{ path: '/dashboard', title: '工作台', pinned: true }]
+const fallbackTabs: VisitedView[] = [
+  { path: '/dashboard', title: '工作台', name: 'DashboardView', pinned: true }
+]
 function read<T>(key: string, fallback: T): T {
   try {
     return JSON.parse(localStorage.getItem(key) || '') as T
@@ -20,14 +24,25 @@ export const useUiStore = defineStore('ui', {
     collapsed: false,
     mobileOpen: false,
     dark: false,
-    visited: [...fallbackTabs]
+    layoutMode: 'mixed' as LayoutMode,
+    visited: fallbackTabs.map((item) => ({ ...item })),
+    evicted: ''
   }),
+  getters: {
+    cachedNames: (state): string[] =>
+      state.visited.flatMap((item) => (item.name && item.name !== state.evicted ? [item.name] : []))
+  },
   actions: {
     initialize(userId?: string) {
       this.userKey = userId || 'guest'
       this.collapsed = read(`flowx:${this.userKey}:collapsed`, false)
       this.dark = read(`flowx:${this.userKey}:dark`, false)
-      this.visited = read(`flowx:${this.userKey}:tabs`, fallbackTabs)
+      const layout = read<LayoutMode>(`flowx:${this.userKey}:layout`, 'mixed')
+      this.layoutMode = layout === 'side' ? 'side' : 'mixed'
+      this.visited = read(
+        `flowx:${this.userKey}:tabs`,
+        fallbackTabs.map((item) => ({ ...item }))
+      )
       this.applyTheme()
     },
     save(key: string, value: unknown) {
@@ -36,6 +51,10 @@ export const useUiStore = defineStore('ui', {
     toggleCollapsed() {
       this.collapsed = !this.collapsed
       this.save('collapsed', this.collapsed)
+    },
+    toggleLayout() {
+      this.layoutMode = this.layoutMode === 'mixed' ? 'side' : 'mixed'
+      this.save('layout', this.layoutMode)
     },
     toggleDark() {
       this.dark = !this.dark
@@ -47,7 +66,7 @@ export const useUiStore = defineStore('ui', {
     },
     visit(view: VisitedView) {
       const existing = this.visited.find((item) => item.path === view.path)
-      if (existing) existing.title = view.title
+      if (existing) Object.assign(existing, { title: view.title, name: view.name })
       else {
         while (this.visited.length >= maxVisitedTabs) {
           const removable = this.visited.findIndex((item) => !item.pinned)

@@ -18,6 +18,7 @@ import (
 
 	"flowx/backend/internal/controlapi/auth"
 	"flowx/backend/pkg/events"
+	"flowx/backend/pkg/platform/analyticsdb"
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -44,15 +45,8 @@ func New(db *pgxpool.Pool) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	opt, err := clickhouse.ParseDSN(os.Getenv("FLOWX_CLICKHOUSE_DSN"))
+	ch, err := analyticsdb.Open(context.Background(), os.Getenv("FLOWX_CLICKHOUSE_DSN"))
 	if err != nil {
-		return nil, err
-	}
-	ch, err := clickhouse.Open(opt)
-	if err != nil {
-		return nil, err
-	}
-	if err = ch.Ping(context.Background()); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())

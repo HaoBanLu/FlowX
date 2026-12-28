@@ -2,11 +2,13 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { PrivacyDeletion } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import CopyText from '../../components/CopyText.vue'
 import { formatTime } from '../../utils/format'
-const items = ref<any[]>([]),
+defineOptions({ name: 'PrivacyView' })
+const items = ref<PrivacyDeletion[]>([]),
   drawer = ref(false),
   submitting = ref(false),
   form = reactive({ subject_id: '', reason: '', confirm: '' })

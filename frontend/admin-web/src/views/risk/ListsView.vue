@@ -2,10 +2,12 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import type { RiskListEntry } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import CopyText from '../../components/CopyText.vue'
 import ListPagination from '../../components/ListPagination.vue'
-const items = ref<any[]>([]),
+defineOptions({ name: 'ListsView' })
+const items = ref<RiskListEntry[]>([]),
   drawer = ref(false),
   saving = ref(false),
   editingId = ref(''),
@@ -48,7 +50,7 @@ function openCreate() {
   })
   drawer.value = true
 }
-function openEdit(row: any) {
+function openEdit(row: RiskListEntry) {
   editingId.value = row.id
   Object.assign(form, {
     list_type: row.list_type,
@@ -60,7 +62,7 @@ function openEdit(row: any) {
   })
   drawer.value = true
 }
-async function remove(row: any) {
+async function remove(row: RiskListEntry) {
   await ElMessageBox.confirm('删除后将立即停止命中该规则，确认继续？', '删除名单', { type: 'warning' })
   await api.delete(`/risk-lists/${row.id}`)
   await load()
@@ -110,8 +112,8 @@ watch(
           min-width="220"
           show-overflow-tooltip /><el-table-column label="操作" width="90" fixed="right"
           ><template #default="s"
-            ><el-button link @click="openEdit(s.row)">编辑</el-button
-            ><el-button link type="danger" @click="remove(s.row)">删除</el-button></template
+            ><el-button link @click="openEdit(s.row as RiskListEntry)">编辑</el-button
+            ><el-button link type="danger" @click="remove(s.row as RiskListEntry)">删除</el-button></template
           ></el-table-column
         ><template #empty><el-empty description="暂无名单规则" /></template></el-table
       ><ListPagination

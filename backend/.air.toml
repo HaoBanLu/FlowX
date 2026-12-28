@@ -6,9 +6,12 @@ cmd = "mkdir -p /tmp/flowx && go build -o /tmp/flowx/app ./${FLOWX_CMD:-cmd/cont
 bin = "/tmp/flowx/app"
 include_ext = ["go"]
 exclude_dir = ["tmp", "build", "migrations", "contracts"]
+exclude_regex = ["_test\\.go$"]
+# Polling a Windows bind mount under memory pressure reports transient read errors as changes; rebuild only on real content changes.
+exclude_unchanged = true
 delay = 500
 poll = true
-poll_interval = 1000
+poll_interval = 2000
 stop_on_error = true
 send_interrupt = true
 

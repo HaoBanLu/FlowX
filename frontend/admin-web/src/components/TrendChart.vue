@@ -4,12 +4,14 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useResizeObserver } from '@vueuse/core'
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 const props = defineProps<{ labels: string[]; series: Array<{ name: string; data: number[] }> }>()
 const root = ref<HTMLElement>()
 let chart: echarts.ECharts | undefined
+const resizeObserver = new ResizeObserver(() => {
+  if (root.value?.clientWidth) chart?.resize()
+})
 function render() {
   chart?.setOption({
     color: ['#5d5fef', '#34b27b', '#f59e0b'],
@@ -31,11 +33,14 @@ onMounted(() => {
   if (root.value) {
     chart = echarts.init(root.value)
     render()
+    resizeObserver.observe(root.value)
   }
 })
 watch(() => props.series, render, { deep: true })
-useResizeObserver(root, () => chart?.resize())
-onBeforeUnmount(() => chart?.dispose())
+onBeforeUnmount(() => {
+  resizeObserver.disconnect()
+  chart?.dispose()
+})
 </script>
 <template><div ref="root" class="trend-chart" /></template>
 <style scoped>
