@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { UserAccount } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -89,7 +90,7 @@ async function save() {
 }
 async function toggle(item: UserAccount) {
   const action = item.status === 'enabled' ? '禁用' : '启用'
-  await ElMessageBox.confirm(`确认${action}账户“${item.username}”吗？`, `${action}账户`, {
+  await confirmAction(`确认${action}账户“${item.username}”吗？`, `${action}账户`, {
     type: 'warning'
   })
   await api.post(`/users/${item.id}/status`, {
@@ -99,7 +100,7 @@ async function toggle(item: UserAccount) {
   await load()
 }
 async function remove(item: UserAccount) {
-  await ElMessageBox.confirm(
+  await confirmAction(
     `确认永久删除账户“${item.username}”吗？已有业务记录关联的账户不能删除，建议优先禁用。`,
     '删除账户',
     { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消' }

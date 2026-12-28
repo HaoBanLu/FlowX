@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { RiskListEntry } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import CopyText from '../../components/CopyText.vue'
@@ -63,7 +64,7 @@ function openEdit(row: RiskListEntry) {
   drawer.value = true
 }
 async function remove(row: RiskListEntry) {
-  await ElMessageBox.confirm('删除后将立即停止命中该规则，确认继续？', '删除名单', { type: 'warning' })
+  await confirmAction('删除后将立即停止命中该规则，确认继续？', '删除名单', { type: 'warning' })
   await api.delete(`/risk-lists/${row.id}`)
   await load()
 }

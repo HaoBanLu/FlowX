@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { Advertiser } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -49,7 +50,7 @@ async function save() {
 }
 async function toggle(item: Advertiser) {
   const impact = (await api.get(`/advertisers/${item.id}/impact`)).data.data
-  await ElMessageBox.confirm(
+  await confirmAction(
     `确认${item.status === 'active' ? '停用' : '启用'}广告主 ${item.name}？关联推广活动 ${impact.offers} 个、推广地址 ${impact.destinations} 个、链接 ${impact.links} 条。`,
     '状态变更',
     { type: 'warning' }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { Channel } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -45,7 +46,7 @@ async function save() {
 }
 async function toggle(v: Channel) {
   const impact = (await api.get(`/channels/${v.id}/impact`)).data.data
-  await ElMessageBox.confirm(
+  await confirmAction(
     `确认切换渠道 ${v.name} 的状态？关联链接 ${impact.links} 条、历史转化 ${impact.conversions} 条。`,
     '状态变更',
     { type: 'warning' }

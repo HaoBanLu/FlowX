@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { Conversion } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -26,7 +27,7 @@ async function load() {
   }
 }
 async function changeStatus(row: Conversion, value: string) {
-  await ElMessageBox.confirm(
+  await confirmAction(
     `确认将订单 ${row.order_id || row.id} ${value === 'approved' ? '批准' : '拒绝'}？`,
     '处理转化',
     { type: value === 'rejected' ? 'warning' : 'info' }

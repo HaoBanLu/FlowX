@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { PrivacyDeletion } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -16,7 +17,7 @@ async function load() {
   items.value = (await api.get('/privacy/deletions')).data.data || []
 }
 async function submit() {
-  await ElMessageBox.confirm('该操作将不可逆删除对应分析明细，审计摘要会永久保留。', '最终确认', {
+  await confirmAction('该操作将不可逆删除对应分析明细，审计摘要会永久保留。', '最终确认', {
     type: 'error',
     confirmButtonText: '确认提交删除'
   })

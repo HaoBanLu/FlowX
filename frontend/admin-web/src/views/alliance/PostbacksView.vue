@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { Channel, PostbackDelivery, PostbackTemplate } from '../../api/types'
 import { useAuthStore } from '../../stores/auth'
 import PageHeader from '../../components/PageHeader.vue'
@@ -52,11 +53,9 @@ function openTemplate(row?: PostbackTemplate) {
 }
 async function toggleTemplate(row: PostbackTemplate) {
   const status = row.status === 'active' ? 'disabled' : 'active'
-  await ElMessageBox.confirm(
-    `确认${status === 'active' ? '启用' : '停用'}回传模板“${row.name}”吗？`,
-    '模板状态',
-    { type: 'warning' }
-  )
+  await confirmAction(`确认${status === 'active' ? '启用' : '停用'}回传模板“${row.name}”吗？`, '模板状态', {
+    type: 'warning'
+  })
   await api.post(`/postback-templates/${row.id}/status`, { status })
   await load()
 }

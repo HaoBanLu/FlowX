@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { Channel, DomainEndpoint, Offer, TrackingLink } from '../../api/types'
 import { useAuthStore } from '../../stores/auth'
 import PageHeader from '../../components/PageHeader.vue'
@@ -68,11 +69,9 @@ async function createBatch() {
   }
 }
 async function status(row: TrackingLink, value: string) {
-  await ElMessageBox.confirm(
-    `确认${value === 'active' ? '启用' : '停用'}链接 ${row.short_code}？`,
-    '链接状态',
-    { type: 'warning' }
-  )
+  await confirmAction(`确认${value === 'active' ? '启用' : '停用'}链接 ${row.short_code}？`, '链接状态', {
+    type: 'warning'
+  })
   await api.post(`/links/${row.id}/status`, { status: value })
   await load()
 }

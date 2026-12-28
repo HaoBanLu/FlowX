@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { RiskEvent } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import CopyText from '../../components/CopyText.vue'
@@ -55,7 +56,7 @@ async function saveReview() {
   }
 }
 async function addBlacklist() {
-  await ElMessageBox.confirm('该匿名用户后续访问将命中黑名单，确认继续？', '加入黑名单', { type: 'warning' })
+  await confirmAction('该匿名用户后续访问将命中黑名单，确认继续？', '加入黑名单', { type: 'warning' })
   await api.post('/risk-lists', {
     list_type: 'black',
     subject_type: 'subject',

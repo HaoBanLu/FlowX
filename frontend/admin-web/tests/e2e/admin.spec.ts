@@ -91,6 +91,17 @@ test('view tabs keep page state until the tab is refreshed', async ({ page }) =>
   await expect(nameFilter).toHaveValue('')
 })
 
+test('drawers stay open when the mask is clicked', async ({ page }) => {
+  await page.goto('/alliance/advertisers')
+  await page.getByRole('button', { name: '新增广告主' }).click()
+  const drawer = page.locator('.el-drawer').filter({ hasText: '新增广告主' })
+  await expect(drawer).toBeVisible()
+  await page.locator('.el-overlay').click({ position: { x: 8, y: 8 } })
+  await expect(drawer).toBeVisible()
+  await drawer.getByRole('button', { name: '取消' }).click()
+  await expect(drawer).toBeHidden()
+})
+
 test('responsive shell has no page-level horizontal overflow', async ({ page, isMobile }) => {
   await page.goto('/dashboard')
   const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)

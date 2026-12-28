@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { Advertiser, Offer } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -70,7 +71,7 @@ async function save() {
 }
 async function status(v: Offer, next: string) {
   const impact = (await api.get(`/offers/${v.id}/impact`)).data.data
-  await ElMessageBox.confirm(
+  await confirmAction(
     `确认将 ${v.name} 设置为${next === 'active' ? '启用' : '暂停'}？关联推广地址 ${impact.destinations} 个、链接 ${impact.links} 条、历史转化 ${impact.conversions} 条。`,
     '推广活动状态',
     { type: 'warning' }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { BatchJob } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -24,7 +24,7 @@ async function load() {
   }
 }
 async function cancel(id: string) {
-  await ElMessageBox.confirm('确认取消这个排队任务？', '取消任务', { type: 'warning' })
+  await confirmAction('确认取消这个排队任务？', '取消任务', { type: 'warning' })
   await api.post(`/jobs/${id}/cancel`)
   await load()
 }

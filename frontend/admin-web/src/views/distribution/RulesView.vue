@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { RuleCondition, RuleSet, RuleTarget } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -109,21 +110,19 @@ async function save() {
 }
 async function toggleRule(item: RuleSet) {
   const status = item.status === 'active' ? 'disabled' : 'active'
-  await ElMessageBox.confirm(
-    `确认${status === 'active' ? '启用' : '停用'}规则“${item.name}”吗？`,
-    '规则状态',
-    { type: 'warning' }
-  )
+  await confirmAction(`确认${status === 'active' ? '启用' : '停用'}规则“${item.name}”吗？`, '规则状态', {
+    type: 'warning'
+  })
   await api.post(`/rule-sets/${item.id}/status`, { status })
   await load()
 }
 async function removeRule(item: RuleSet) {
-  await ElMessageBox.confirm('仅未发布且未被链接引用的规则草稿可删除。', '删除规则草稿', { type: 'warning' })
+  await confirmAction('仅未发布且未被链接引用的规则草稿可删除。', '删除规则草稿', { type: 'warning' })
   await api.delete(`/rule-sets/${item.id}`)
   await load()
 }
 async function publish(item: RuleSet) {
-  await ElMessageBox.confirm(
+  await confirmAction(
     `将发布 ${item.name} v${item.latest_version}，关联链接将在配置同步后生效。`,
     '发布规则',
     { type: 'warning', confirmButtonText: '确认发布' }

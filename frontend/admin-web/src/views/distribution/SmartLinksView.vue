@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { Channel, DomainEndpoint, RuleSet, TrackingLink } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -55,7 +56,7 @@ async function save() {
 }
 async function changeStatus(row: TrackingLink) {
   const next = row.status === 'active' ? 'disabled' : 'active'
-  await ElMessageBox.confirm(
+  await confirmAction(
     `确认${next === 'active' ? '启用' : '停用'}智能链接 ${row.short_code}？`,
     '智能链接状态',
     { type: 'warning' }

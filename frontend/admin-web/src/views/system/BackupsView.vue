@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ElMessage, ElMessageBox, type UploadRequestOptions } from 'element-plus'
+import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import { api } from '../../api/client'
+import { confirmAction } from '../../utils/confirm'
 import type { BackupSet, RestoreJob } from '../../api/types'
 import CopyText from '../../components/CopyText.vue'
 import PageHeader from '../../components/PageHeader.vue'
@@ -52,7 +53,7 @@ async function upload(options: UploadRequestOptions) {
   }
 }
 async function restore(item: BackupSet) {
-  await ElMessageBox.confirm(
+  await confirmAction(
     '恢复属于高风险操作。任务创建后必须由另一位管理员审批，并先完成隔离验证。',
     '申请恢复',
     { type: 'warning', confirmButtonText: '确认申请' }
@@ -63,7 +64,7 @@ async function restore(item: BackupSet) {
   await load()
 }
 async function approve(item: RestoreJob) {
-  await ElMessageBox.confirm('确认以另一管理员身份批准此恢复任务？', '审批恢复', { type: 'warning' })
+  await confirmAction('确认以另一管理员身份批准此恢复任务？', '审批恢复', { type: 'warning' })
   await api.post(`/restores/${item.id}/approve`)
   await load()
 }
