@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../../api/client'
-import type { ClickRow, DetailRecord } from '../../api/types'
+import type { Channel, ClickRow, Customer, DetailRecord } from '../../api/types'
+import { useAuthStore } from '../../stores/auth'
+import { asList } from '../../utils/list'
 import CopyText from '../../components/CopyText.vue'
 import PageHeader from '../../components/PageHeader.vue'
 import { formatTime } from '../../utils/format'
@@ -12,6 +14,12 @@ import { readQueryString, replaceRouteQuery } from '../../utils/routeFilters'
 defineOptions({ name: 'ClicksView' })
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+const canPickCustomer = computed(() => ['admin', 'operator', 'finance'].includes(auth.user?.role_code || ''))
+const canPickChannel = computed(() => auth.user?.role_code !== 'channel')
+const customers = ref<Customer[]>([])
+const channels = ref<Channel[]>([])
+const customerNameById = computed(() => new Map(customers.value.map((c) => [c.id, c.name])))
 const items = ref<ClickRow[]>([]),
   loading = ref(false),
   drawer = ref(false),
@@ -20,6 +28,8 @@ const items = ref<ClickRow[]>([]),
   dateRange = ref<string[]>([])
 const filter = reactive({
   click_id: '',
+  customer_id: '',
+  channel_id: '',
   device: '',
   visit_kind: '',
   overflow: '' as '' | '1',
@@ -29,13 +39,29 @@ const filter = reactive({
   page: 1,
   page_size: 20
 })
+const pageDescription = computed(() => {
+  const parts: string[] = ['查询入口、客户分配、溢出、留存和风险']
+  const customer = customerNameById.value.get(filter.customer_id)
+  if (customer) parts.unshift(`当前客户：${customer}`)
+  return parts.join('；')
+})
 function applyRouteFilters() {
   const overflow = readQueryString(route, 'overflow')
   filter.overflow = overflow === '1' ? '1' : ''
   const kind = readQueryString(route, 'visit_kind')
-  if (kind) filter.visit_kind = kind
+  filter.visit_kind = kind
   const minRisk = readQueryString(route, 'min_risk')
   filter.min_risk = minRisk ? Math.min(100, Math.max(0, Number(minRisk) || 0)) : 0
+  filter.customer_id = readQueryString(route, 'customer_id')
+  filter.channel_id = readQueryString(route, 'channel_id')
+}
+async function loadFilters() {
+  if (canPickCustomer.value) {
+    customers.value = asList<Customer>((await api.get('/customers')).data.data)
+  }
+  if (canPickChannel.value) {
+    channels.value = asList<Channel>((await api.get('/channels')).data.data)
+  }
 }
 function quickOverflowOnly() {
   filter.overflow = filter.overflow === '1' ? '' : '1'
@@ -59,12 +85,19 @@ async function inspect(row: ClickRow) {
   }
   drawer.value = true
 }
-onMounted(() => {
+onMounted(async () => {
+  await loadFilters()
   applyRouteFilters()
-  load()
+  await load()
 })
 watch(
-  () => [readQueryString(route, 'overflow'), readQueryString(route, 'visit_kind'), readQueryString(route, 'min_risk')],
+  () => [
+    readQueryString(route, 'overflow'),
+    readQueryString(route, 'visit_kind'),
+    readQueryString(route, 'min_risk'),
+    readQueryString(route, 'customer_id'),
+    readQueryString(route, 'channel_id')
+  ],
   () => {
     applyRouteFilters()
     filter.page = 1
@@ -72,7 +105,17 @@ watch(
   }
 )
 watch(
-  () => [filter.click_id, filter.device, filter.visit_kind, filter.overflow, filter.min_risk, filter.from, filter.to],
+  () => [
+    filter.click_id,
+    filter.customer_id,
+    filter.channel_id,
+    filter.device,
+    filter.visit_kind,
+    filter.overflow,
+    filter.min_risk,
+    filter.from,
+    filter.to
+  ],
   () => {
     filter.page = 1
     load()
@@ -105,16 +148,39 @@ watch(
     replaceRouteQuery(router, route, { min_risk: s })
   }
 )
+watch(
+  () => filter.customer_id,
+  (customerId) => {
+    if (readQueryString(route, 'customer_id') === customerId) return
+    replaceRouteQuery(router, route, { customer_id: customerId })
+  }
+)
+watch(
+  () => filter.channel_id,
+  (channelId) => {
+    if (readQueryString(route, 'channel_id') === channelId) return
+    replaceRouteQuery(router, route, { channel_id: channelId })
+  }
+)
 </script>
 <template>
   <div>
-    <PageHeader title="访问明细" description="查询入口、客户分配、溢出、留存和风险"
+    <PageHeader title="访问明细" :description="pageDescription"
       ><el-button :type="filter.overflow === '1' ? 'primary' : 'default'" @click="quickOverflowOnly"
         >仅溢出</el-button
       ><el-button @click="load">刷新</el-button></PageHeader
     ><el-card class="page-card"
-      ><el-form inline
+      ><p class="field-hint" style="margin: 0 0 12px">
+        「计费」为是表示该次打开计入客户 IP 收入；溢出行为仍可能产生 PV，但是分配给其它客户。
+      </p>
+      <el-form inline
         ><el-form-item label="访问编号"><el-input v-model="filter.click_id" clearable /></el-form-item
+        ><el-form-item v-if="canPickCustomer && customers.length" label="客户"
+          ><el-select v-model="filter.customer_id" clearable filterable
+            ><el-option v-for="x in customers" :key="x.id" :label="x.name" :value="x.id" /></el-select></el-form-item
+        ><el-form-item v-if="canPickChannel && channels.length" label="渠道"
+          ><el-select v-model="filter.channel_id" clearable filterable
+            ><el-option v-for="x in channels" :key="x.id" :label="x.name" :value="x.id" /></el-select></el-form-item
         ><el-form-item label="设备"
           ><el-select v-model="filter.device" clearable
             ><el-option label="桌面端" value="desktop" /><el-option
@@ -141,6 +207,10 @@ watch(
         ><el-table-column label="访问编号" min-width="220"
           ><template #default="scope"
             ><CopyText :text="scope.row.visit_id || scope.row.click_id" /></template></el-table-column
+        ><el-table-column v-if="canPickCustomer" label="客户" min-width="120" show-overflow-tooltip
+          ><template #default="scope">{{
+            customerNameById.get(scope.row.customer_id) || scope.row.customer_id || '—'
+          }}</template></el-table-column
         ><el-table-column prop="host" label="入口" min-width="160" show-overflow-tooltip /><el-table-column
           prop="path"
           label="路径"

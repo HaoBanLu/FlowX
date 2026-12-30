@@ -189,6 +189,10 @@ func (h *Handler) clicks(c *gin.Context) {
 	}
 	from, to := rangeTime(c)
 	customer, link, device, kind := c.Query("customer_id"), c.Query("link_id"), c.Query("device"), c.Query("visit_kind")
+	channelFilter := c.Query("channel_id")
+	if u := auth.CurrentUser(c); u.RoleCode == "channel" {
+		channelFilter = ""
+	}
 	visitID := c.Query("click_id")
 	if visitID == "" {
 		visitID = c.Query("visit_id")
@@ -203,6 +207,8 @@ func (h *Handler) clicks(c *gin.Context) {
 	if overflowOnly {
 		where += ` AND overflow=1`
 	}
+	where += ` AND (?='' OR channel_id=toUUIDOrZero(?))`
+	args = append(args, channelFilter, channelFilter)
 	var total uint64
 	if err := h.ch.QueryRow(c, `SELECT count()`+where, args...).Scan(&total); err != nil {
 		c.JSON(500, gin.H{"code": "ANALYTICS_ERROR"})

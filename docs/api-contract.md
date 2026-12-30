@@ -138,7 +138,7 @@ HTTP_METHOD + "\n" + REQUEST_PATH + "\n" + TIMESTAMP + "\n" + NONCE + "\n" + SHA
 | POST | `/telegram-outbox/{id}/retry` | admin/operator | 失败补发 |
 | GET | `/reports/overview` | 登录角色按渠道隔离 | 入口 PV、IP、计费 IP、收入 |
 | GET | `/reports/trends` | 登录角色按渠道隔离 | 小时趋势 |
-| GET | `/reports/clicks` | 登录角色按渠道隔离 | 访问明细；`visit_kind`、`device`、`overflow=1`（仅溢出）、`click_id`/`visit_id`、`min_risk`、时间范围 |
+| GET | `/reports/clicks` | 登录角色按渠道隔离 | 访问明细；`customer_id`、`channel_id`（非渠道角色）、`visit_kind`、`device`、`overflow=1`、`click_id`/`visit_id`、`min_risk`、时间范围 |
 | GET | `/trace/{visit_id}` | 登录角色按渠道隔离 | 单次访问 |
 
 创建广告主示例：

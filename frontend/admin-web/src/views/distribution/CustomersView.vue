@@ -74,6 +74,9 @@ function goLinks(customerId: string) {
 function goReports(customerId: string) {
   router.push({ path: '/distribution/reports', query: { customer_id: customerId } })
 }
+function goClicks(customerId: string) {
+  router.push({ path: '/distribution/clicks', query: { customer_id: customerId } })
+}
 async function toggle(v: Customer) {
   await confirmAction(`确认切换客户 ${v.name} 的状态？启用前至少需要一条启用的产品链接。`, '状态变更', {
     type: 'warning'
@@ -130,8 +133,9 @@ watch(
           ><template #default="s"><StatusTag :value="s.row.status" /></template></el-table-column
         ><el-table-column label="更新时间" width="180"
           ><template #default="s">{{ formatTime(s.row.updated_at) }}</template></el-table-column
-        ><el-table-column label="操作" width="280" fixed="right"
+        ><el-table-column label="操作" width="340" fixed="right"
           ><template #default="s"
+            ><el-button link @click="goClicks(s.row.id)">明细</el-button
             ><el-button link @click="goReports(s.row.id)">报表</el-button
             ><el-button link @click="goLinks(s.row.id)">产品链接</el-button
             ><el-button link @click="open(s.row as Customer)">编辑</el-button
