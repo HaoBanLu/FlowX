@@ -82,7 +82,7 @@ func (h *Handler) runDeletion(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	queries := []string{`ALTER TABLE click_events DELETE WHERE lower(hex(SHA256(anonymous_subject_id)))=?`, `ALTER TABLE click_attribution_index DELETE WHERE lower(hex(SHA256(anonymous_subject_id)))=?`}
+	queries := []string{`ALTER TABLE visit_events DELETE WHERE lower(hex(SHA256(anonymous_subject_id)))=?`}
 	for _, q := range queries {
 		if _, err = h.ch.ExecContext(ctx, q, hash); err != nil {
 			_, _ = h.db.Exec(ctx, `UPDATE fx_data_deletion_requests SET status='queued' WHERE id=$1`, id)

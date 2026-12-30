@@ -9,7 +9,6 @@ import (
 
 	"flowx/backend/internal/controlapi/auth"
 	"flowx/backend/internal/controlapi/business"
-	"flowx/backend/internal/controlapi/conversion"
 	"flowx/backend/internal/controlapi/report"
 	"flowx/backend/pkg/platform/config"
 	"flowx/backend/pkg/platform/database"
@@ -43,12 +42,6 @@ func main() {
 	authHandler := auth.NewHandler(authService)
 	businessHandler := business.New(db, authService)
 	defer businessHandler.Close()
-	conversionHandler, err := conversion.New(db)
-	if err != nil {
-		slog.Error("conversion service unavailable", "error", err)
-		os.Exit(1)
-	}
-	defer conversionHandler.Close()
 	reportHandler, err := report.New(db)
 	if err != nil {
 		slog.Error("report service unavailable", "error", err)
@@ -60,13 +53,10 @@ func main() {
 			c.JSON(http.StatusOK, gin.H{"code": "OK", "data": gin.H{"service": "control-api"}})
 		})
 		authHandler.Register(r.Group("/api/v1"))
-		conversionHandler.RegisterPublic(r.Group("/api/v1"))
 		businessGroup := r.Group("/api/v1", authHandler.Middleware(), auth.RateLimit(600, time.Minute), authHandler.RequireRoles("admin", "operator"))
 		businessHandler.Register(businessGroup)
-		conversionHandler.RegisterAdmin(businessGroup)
 		reportGroup := r.Group("/api/v1", authHandler.Middleware(), auth.RateLimit(600, time.Minute), authHandler.RequireRoles("admin", "operator", "finance", "channel"))
 		businessHandler.RegisterRead(reportGroup)
-		conversionHandler.RegisterRead(reportGroup)
 		reportHandler.Register(reportGroup)
 	}); err != nil {
 		slog.Error("service stopped", "error", err)

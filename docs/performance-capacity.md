@@ -9,10 +9,10 @@
 ## 2. 同步热路径
 
 ```text
-Nginx/LB → traffic-gateway → 本地不可变配置/规则
-                         → 最多一次 Valkey Lua 配额检查
+Nginx/LB → traffic-gateway → 本地 Host+端口+路径快照
+                         → 最多一次 Valkey Lua 日 IP 次数
                          → Kafka 客户端异步入队
-                         → 302
+                         → iframe HTML 或 302
 ```
 
 - 不查询 PostgreSQL、ClickHouse，不同步请求广告主或风险 SaaS。

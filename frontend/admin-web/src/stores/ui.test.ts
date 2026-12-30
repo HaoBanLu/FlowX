@@ -35,21 +35,40 @@ describe('ui store', () => {
   it('caches only pages that are open as tabs', () => {
     const ui = useUiStore()
     ui.initialize('user-a')
-    ui.visit({ path: '/alliance/advertisers', title: '广告主', name: 'AdvertisersView' })
-    ui.visit({ path: '/alliance/offers', title: '推广活动', name: 'OffersView' })
-    expect(ui.cachedNames).toEqual(['DashboardView', 'AdvertisersView', 'OffersView'])
+    ui.visit({ path: '/distribution/customers', title: '客户', name: 'CustomersView' })
+    ui.visit({
+      path: '/distribution/links',
+      fullPath: '/distribution/links?channel_id=abc',
+      title: '推广链接',
+      name: 'LinksView'
+    })
+    expect(ui.cachedNames).toEqual(['DashboardView', 'CustomersView', 'LinksView'])
 
-    ui.close('/alliance/advertisers')
-    expect(ui.cachedNames).toEqual(['DashboardView', 'OffersView'])
+    ui.close('/distribution/customers')
+    expect(ui.cachedNames).toEqual(['DashboardView', 'LinksView'])
 
-    ui.evicted = 'OffersView'
+    ui.evicted = 'LinksView'
     expect(ui.cachedNames).toEqual(['DashboardView'])
+  })
+
+  it('updates fullPath when revisiting the same path', () => {
+    const ui = useUiStore()
+    ui.initialize('user-a')
+    ui.visit({ path: '/distribution/links', fullPath: '/distribution/links', title: '推广链接' })
+    ui.visit({
+      path: '/distribution/links',
+      fullPath: '/distribution/links?channel_id=xyz',
+      title: '推广链接'
+    })
+    expect(ui.visited.find((item) => item.path === '/distribution/links')?.fullPath).toBe(
+      '/distribution/links?channel_id=xyz'
+    )
   })
 
   it('keeps the pinned dashboard tab when closing all tabs', () => {
     const ui = useUiStore()
     ui.initialize('user-a')
-    ui.visit({ path: '/data/clicks', title: '点击明细', name: 'ClicksView' })
+    ui.visit({ path: '/distribution/clicks', title: '访问明细', name: 'ClicksView' })
     ui.closeAll()
     expect(ui.visited.map((item) => item.path)).toEqual(['/dashboard'])
   })

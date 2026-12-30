@@ -1,8 +1,18 @@
 # FlowX MVP 数据库与高性能建表设计
 
-> 文档版本：1.0
+> 文档版本：2.0
 > 适用架构：PostgreSQL + Valkey + Kafka + ClickHouse
-> 更新时间：2026-08-14
+> 更新时间：2026-12-30
+
+## 0. 当前流量转发对象
+
+本期配置保存在 PostgreSQL：`fx_customers`、`fx_customer_links`、`fx_channels`、`fx_entry_domains`、`fx_entry_ports`、`fx_promo_links`、`fx_retain_targets`、`fx_relay_settings`、`fx_channel_customers`、`fx_channel_telegram_groups`、`fx_channel_stats_scripts`、`fx_telegram_outbox`。
+
+Valkey 键：`fx:ipday:{北京日期}:{ipHash}` 记录同一 IP 当天对各客户的入口次数；`fx:ipcap:{北京日期}:{customerID}` 记录客户当日计费 IP 数。
+
+ClickHouse `visit_events` 保存真实打开和留存访问。热路径不查询 PostgreSQL 或 ClickHouse。原始 IP 不进入分析表。
+
+下文保留历史联盟表结构说明，仅供迁移对照，不再作为当前交付模型。
 
 ## 1. 目标与边界
 

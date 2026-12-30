@@ -29,8 +29,33 @@ func TestRiskScoring(t *testing.T) {
 		t.Fatal("bot was not scored")
 	}
 }
-func TestMicros(t *testing.T) {
-	if micros("12.345678") != 12345678 {
-		t.Fatal(micros("12.345678"))
+func TestOverflowUsesLowerPriceCustomer(t *testing.T) {
+	high, low := "high", "low"
+	customers := []customerSnap{
+		{ID: high, Links: []productSnap{{ID: "p1", URL: "https://a.example"}}},
+		{ID: low, Links: []productSnap{{ID: "p2", URL: "https://b.example"}}},
+	}
+	if isOverflow(customers, promoSnap{}, high) {
+		t.Fatal("first customer should not overflow")
+	}
+	if !isOverflow(customers, promoSnap{}, low) {
+		t.Fatal("lower price customer should be overflow")
+	}
+	if isOverflow(customers, promoSnap{AllowCustomers: map[string]bool{low: true}}, low) {
+		t.Fatal("allowlist first customer should not overflow")
+	}
+}
+
+func TestLookupKeyAndBeijingDay(t *testing.T) {
+	if lookupKey("A.Example.com", 8443, "/fx/ab") != "a.example.com:8443/fx/ab" {
+		t.Fatal(lookupKey("A.Example.com", 8443, "/fx/ab"))
+	}
+	host, port := splitHostPort("localhost:8088")
+	if host != "localhost" || port != 8088 {
+		t.Fatalf("%s %d", host, port)
+	}
+	t.Setenv("FLOWX_ENV", "development")
+	if devHostAlias("127.0.0.1") != "localhost" {
+		t.Fatal(devHostAlias("127.0.0.1"))
 	}
 }

@@ -38,8 +38,87 @@ export interface Channel {
   name: string
   status: string
   default_cost: string
+  open_mode: string
+  referrer_mode: string
+  referrer_domain: string
+  page_obfuscate: boolean
+  stats_keep_plain: boolean
+  rotate_enabled: boolean
+  rotate_interval_hours: number
+  rotate_count: number
+  retain_enabled: boolean
+  login_user_id: string | null
   created_at: string
   updated_at: string
+}
+
+export interface Customer {
+  id: string
+  name: string
+  status: string
+  ip_price: string
+  ip_pv_quota: number
+  daily_ip_cap: number | null
+  sort_order: number
+  remark: string
+  link_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface CustomerLink {
+  id: string
+  customer_id: string
+  customer_name: string
+  name: string
+  target_url: string
+  weight: number
+  iframe_allowed: boolean
+  status: string
+  last_health_at: string | null
+  health_note: string
+  created_at: string
+}
+
+export interface EntryDomain {
+  id: string
+  hostname: string
+  wildcard: boolean
+  access_mode: string
+  status: string
+  last_checked_at: string | null
+  last_check_note: string
+  created_at: string
+}
+
+export interface EntryPort {
+  port: number
+  tls_enabled: boolean
+  enabled: boolean
+}
+
+export interface PromoLink {
+  id: string
+  channel_id: string
+  channel_name: string
+  domain_id: string
+  hostname: string
+  port: number
+  path: string
+  short_code: string
+  path_mode: string
+  status: string
+  url: string
+  created_at: string
+}
+
+export interface RetainTarget {
+  id: string
+  name: string
+  target_url: string
+  weight: number
+  status: string
+  created_at: string
 }
 
 export interface Offer {
@@ -179,21 +258,26 @@ export interface PostbackDelivery {
 export interface ClickRow {
   occurred_at: string
   click_id: string
+  visit_id: string
   channel_id: string
-  offer_id: string
+  customer_id: string
   link_id: string
-  destination_id: string
+  customer_link_id: string
   subject_id: string
-  country: string
   device: string
   os: string
   browser: string
   referer: string
-  sub1: string
+  host: string
+  path: string
+  open_mode: string
+  visit_kind: string
+  ip_seq: number
+  overflow: boolean
+  billed_ip: boolean
   risk_score: number
   revenue: string
   cost: string
-  status: string
   latency_ms: number
 }
 
@@ -209,14 +293,19 @@ export interface TrendPoint {
 
 export interface ReportOverview {
   clicks: number
+  pv: number
   unique_visitors: number
+  unique_ips: number
+  billed_ips: number
+  retain_visits: number
+  overflow: number
   conversions: number
   revenue: string
   cost: string
   profit: string
   epc: string
-  cvr: number
-  roi: number
+  cvr: number | string
+  roi: number | string
   risk_clicks: number
   from: string
   to: string
@@ -256,7 +345,7 @@ export interface RiskListEntry {
 
 export interface ExportTask {
   id: string
-  type: 'clicks' | 'conversions'
+  type: 'clicks' | 'conversions' | 'visits'
   status: string
   row_count: number
   error: string

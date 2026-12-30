@@ -37,7 +37,7 @@ func (h *Handler) registerExportRoutes(r *gin.RouterGroup) {
 
 func (h *Handler) createExport(c *gin.Context) {
 	var in struct {
-		Type string    `json:"type" binding:"required,oneof=clicks conversions"`
+		Type string    `json:"type" binding:"required,oneof=clicks conversions visits"`
 		From time.Time `json:"from"`
 		To   time.Time `json:"to"`
 	}
@@ -152,20 +152,20 @@ func (h *Handler) runOneExport(ctx context.Context) {
 	var count int64
 	var channelScope string
 	_ = h.pg.QueryRow(ctx, `SELECT id::text FROM fx_channels WHERE login_user_id=$1`, creator).Scan(&channelScope)
-	if typ == "clicks" {
-		err = w.Write([]string{"occurred_at", "click_id", "channel_id", "offer_id", "link_id", "destination_id", "device", "os", "browser", "sub1", "risk_score", "revenue", "cost"})
+	if typ == "clicks" || typ == "visits" {
+		err = w.Write([]string{"occurred_at", "visit_id", "channel_id", "customer_id", "link_id", "customer_link_id", "device", "os", "browser", "visit_kind", "open_mode", "ip_seq", "overflow", "billed_ip", "risk_score", "revenue", "cost"})
 		if err == nil {
 			var rows interface {
 				Next() bool
 				Scan(...any) error
 				Close() error
 			}
-			rows, err = h.ch.Query(ctx, `SELECT toString(event_time),toString(click_id),toString(channel_id),toString(offer_id),toString(link_id),toString(destination_id),device_type,os,browser,sub1,toString(risk_score),toString(revenue),toString(cost) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) ORDER BY event_time`, from, to, channelScope, channelScope)
+			rows, err = h.ch.Query(ctx, `SELECT toString(event_time),toString(visit_id),toString(channel_id),toString(customer_id),toString(link_id),toString(customer_link_id),device_type,os,browser,visit_kind,open_mode,toString(ip_seq),toString(overflow),toString(billed_ip),toString(risk_score),toString(revenue),toString(cost) FROM visit_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) ORDER BY event_time`, from, to, channelScope, channelScope)
 			if err == nil {
 				defer rows.Close()
 				for rows.Next() {
-					vals := make([]string, 13)
-					if rows.Scan(&vals[0], &vals[1], &vals[2], &vals[3], &vals[4], &vals[5], &vals[6], &vals[7], &vals[8], &vals[9], &vals[10], &vals[11], &vals[12]) == nil {
+					vals := make([]string, 17)
+					if rows.Scan(&vals[0], &vals[1], &vals[2], &vals[3], &vals[4], &vals[5], &vals[6], &vals[7], &vals[8], &vals[9], &vals[10], &vals[11], &vals[12], &vals[13], &vals[14], &vals[15], &vals[16]) == nil {
 						_ = w.Write(vals)
 						count++
 					}

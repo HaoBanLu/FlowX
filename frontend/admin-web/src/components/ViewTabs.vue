@@ -53,7 +53,7 @@ watch(
           :key="tab.path"
           class="view-tab"
           :class="{ active: route.path === tab.path }"
-          @click="router.push(tab.path)"
+          @click="router.push(tab.fullPath || tab.path)"
         >
           <span>{{ tab.title }}</span><Icon
             v-if="!tab.pinned"

@@ -2,30 +2,33 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
-import type { DetailRecord, DomainEndpoint } from '../../api/types'
+import type { EntryDomain, EntryPort } from '../../api/types'
 import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatTime } from '../../utils/format'
 import ListPagination from '../../components/ListPagination.vue'
 defineOptions({ name: 'DomainsView' })
-const items = ref<DomainEndpoint[]>([]),
+const items = ref<EntryDomain[]>([]),
+  ports = ref<EntryPort[]>([]),
   drawer = ref(false),
+  portDrawer = ref(false),
   editingId = ref(''),
   loading = ref(false),
   saving = ref(false),
-  detail = ref<DetailRecord | null>(null),
   total = ref(0),
   page = ref(1),
   pageSize = ref(20)
-const form = reactive({ hostname: '', port: 443, tls_enabled: true })
+const form = reactive({ hostname: '', wildcard: true, access_mode: 'direct' })
+const portForm = reactive({ port: 8088, tls_enabled: false })
 async function load() {
   loading.value = true
   try {
     const data = (
-      await api.get('/domain-endpoints', { params: { page: page.value, page_size: pageSize.value } })
+      await api.get('/entry-domains', { params: { page: page.value, page_size: pageSize.value } })
     ).data.data
     items.value = data?.items || []
     total.value = data?.total || 0
+    ports.value = (await api.get('/entry-ports')).data.data || []
   } finally {
     loading.value = false
   }
@@ -33,92 +36,117 @@ async function load() {
 async function save() {
   saving.value = true
   try {
-    if (editingId.value) await api.patch(`/domain-endpoints/${editingId.value}`, form)
-    else await api.post('/domain-endpoints', form)
+    if (editingId.value) await api.patch(`/entry-domains/${editingId.value}`, form)
+    else await api.post('/entry-domains', form)
     drawer.value = false
-    ElMessage.success('域名端点已创建')
+    ElMessage.success('入口域名已保存')
     await load()
   } finally {
     saving.value = false
   }
 }
-function open(row?: DomainEndpoint) {
+function open(row?: EntryDomain) {
   editingId.value = row?.id || ''
-  Object.assign(form, row || { hostname: '', port: 443, tls_enabled: true })
+  Object.assign(form, row || { hostname: '', wildcard: true, access_mode: 'direct' })
+  if (!row && form.hostname === 'localhost') form.wildcard = false
   drawer.value = true
 }
-async function check(row: DomainEndpoint) {
-  const r = await api.post(`/domain-endpoints/${row.id}/health-check`)
-  detail.value = { ...row, ...r.data.data }
+async function check(row: EntryDomain) {
+  await api.post(`/entry-domains/${row.id}/health-check`)
   ElMessage.success('检测完成')
+  await load()
+}
+async function toggle(row: EntryDomain) {
+  await api.post(`/entry-domains/${row.id}/status`, {
+    status: row.status === 'active' ? 'disabled' : 'active'
+  })
+  await load()
+}
+async function savePort() {
+  await api.post('/entry-ports', portForm)
+  ElMessage.success('端口已保存')
+  portDrawer.value = false
+  await load()
+}
+async function togglePort(row: EntryPort) {
+  await api.post(`/entry-ports/${row.port}/status`, { enabled: !row.enabled })
   await load()
 }
 onMounted(load)
 </script>
 <template>
   <div>
-    <PageHeader title="域名端点" description="管理入口域名、端口、加密连接与外部可用性"
+    <PageHeader title="入口域名" description="维护全局入口域名池和可出链端口"
       ><el-button :loading="loading" @click="load">刷新</el-button
-      ><el-button type="primary" @click="open()">新增端点</el-button></PageHeader
-    ><el-card class="page-card"
+      ><el-button @click="portDrawer = true">新增端口</el-button
+      ><el-button type="primary" @click="open()">新增域名</el-button></PageHeader
+    >
+    <el-card class="page-card"
       ><el-table v-loading="loading" :data="items"
-        ><el-table-column prop="hostname" label="域名" min-width="190" /><el-table-column
-          prop="port"
-          label="端口"
-          width="90" /><el-table-column label="加密连接" width="100"
-          ><template #default="s"
-            ><el-tag :type="s.row.tls_enabled ? 'success' : 'info'">{{
-              s.row.tls_enabled ? '启用' : '关闭'
-            }}</el-tag></template
-          ></el-table-column
-        ><el-table-column label="状态" width="110"
+        ><el-table-column prop="hostname" label="域名" min-width="180" /><el-table-column
+          label="泛解析"
+          width="90"
+          ><template #default="s">{{ s.row.wildcard ? '是' : '否' }}</template></el-table-column
+        ><el-table-column prop="access_mode" label="接入" width="90" /><el-table-column
+          label="状态"
+          width="100"
           ><template #default="s"><StatusTag :value="s.row.status" /></template></el-table-column
-        ><el-table-column prop="dns_status" label="域名解析" width="100" /><el-table-column
-          prop="tcp_status"
-          label="端口连接"
-          width="100" /><el-table-column prop="tls_status" label="证书检测" width="110" /><el-table-column
-          label="证书到期"
+        ><el-table-column prop="last_check_note" label="最近检测" min-width="140" /><el-table-column
+          label="检测时间"
           width="180"
-          ><template #default="s">{{ formatTime(s.row.certificate_expires_at) }}</template></el-table-column
-        ><el-table-column label="操作" width="160" fixed="right"
+          ><template #default="s">{{ formatTime(s.row.last_checked_at) }}</template></el-table-column
+        ><el-table-column label="操作" width="180" fixed="right"
           ><template #default="s"
-            ><el-button link type="primary" @click="open(s.row as DomainEndpoint)">编辑</el-button
-            ><el-button link type="primary" @click="check(s.row as DomainEndpoint)"
-              >立即检查</el-button
-            ></template
+            ><el-button link @click="open(s.row as EntryDomain)">编辑</el-button
+            ><el-button link @click="check(s.row as EntryDomain)">检测</el-button
+            ><el-button link @click="toggle(s.row as EntryDomain)">{{
+              s.row.status === 'active' ? '停用' : '启用'
+            }}</el-button></template
           ></el-table-column
-        ><template #empty><el-empty description="暂无域名端点" /></template></el-table
-      ><ListPagination
-        v-model:page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        @change="load" /></el-card
-    ><el-drawer v-model="drawer" :title="editingId ? '编辑域名端点' : '新增域名端点'" size="min(520px,100%)"
-      ><el-alert
-        title="默认推荐加密连接的 443 端口；非标准端口需确认代理、防火墙和浏览器兼容性。"
-        type="info"
-        :closable="false"
-      /><el-form label-position="top" style="margin-top: 18px"
-        ><el-form-item label="域名" required
-          ><el-input v-model="form.hostname" placeholder="track.example.com" /></el-form-item
-        ><el-form-item label="端口"
-          ><el-input-number v-model="form.port" :min="1" :max="65535" /></el-form-item
-        ><el-form-item label="启用加密连接"><el-switch v-model="form.tls_enabled" /></el-form-item></el-form
+        ><template #empty><el-empty description="暂无入口域名" /></template></el-table
+      ><ListPagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="load"
+    /></el-card>
+    <el-card class="page-card" style="margin-top: 16px"
+      ><template #header>出链端口</template>
+      <el-table :data="ports"
+        ><el-table-column prop="port" label="端口" /><el-table-column label="TLS"
+          ><template #default="s">{{ s.row.tls_enabled ? '是' : '否' }}</template></el-table-column
+        ><el-table-column label="状态"
+          ><template #default="s"><StatusTag :value="s.row.enabled" /></template></el-table-column
+        ><el-table-column label="操作" width="100"
+          ><template #default="s"
+            ><el-button link @click="togglePort(s.row as EntryPort)">{{
+              s.row.enabled ? '停用' : '启用'
+            }}</el-button></template
+          ></el-table-column
+        ></el-table
+      ></el-card
+    >
+    <el-drawer v-model="drawer" :title="editingId ? '编辑入口域名' : '新增入口域名'" size="min(480px,100%)"
+      ><el-form label-position="top"
+        ><el-form-item label="主机名" required
+          ><el-input v-model="form.hostname" placeholder="example.com 或 localhost" /></el-form-item
+        ><el-form-item label="泛解析"><el-switch v-model="form.wildcard" /></el-form-item
+        ><el-form-item label="接入方式"
+          ><el-select v-model="form.access_mode"
+            ><el-option label="直连" value="direct" /><el-option
+              label="CDN"
+              value="cdn" /></el-select></el-form-item></el-form
       ><template #footer
         ><el-button @click="drawer = false">取消</el-button
         ><el-button type="primary" :loading="saving" :disabled="!form.hostname" @click="save"
-          >保存并检测</el-button
+          >保存</el-button
         ></template
       ></el-drawer
-    ><el-drawer
-      :model-value="!!detail"
-      @update:model-value="detail = null"
-      title="端点检测结果"
-      size="min(520px,100%)"
-      ><el-descriptions v-if="detail" :column="1" border
-        ><el-descriptions-item v-for="(v, k) in detail" :key="k" :label="String(k)">{{
-          v
-        }}</el-descriptions-item></el-descriptions
+    >
+    <el-drawer v-model="portDrawer" title="新增端口" size="min(420px,100%)"
+      ><el-form label-position="top"
+        ><el-form-item label="端口"
+          ><el-input-number v-model="portForm.port" :min="1" :max="65535" /></el-form-item
+        ><el-form-item label="TLS"><el-switch v-model="portForm.tls_enabled" /></el-form-item></el-form
+      ><template #footer
+        ><el-button @click="portDrawer = false">取消</el-button
+        ><el-button type="primary" @click="savePort">保存</el-button></template
       ></el-drawer
     >
   </div>

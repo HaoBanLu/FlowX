@@ -6,13 +6,13 @@
 |---|---|---|
 | 管理前端 | Art Design Pro v3.0.2、Vue 3.5、TypeScript 6.0、Vite 8（Rolldown）、Element Plus 2.14、Pinia 4、Vue Router 5 | 成熟后台壳层、可切换菜单布局、主题、带页面缓存的标签页和业务页懒加载 |
 | 管理 API | Go 1.26、Gin、pgx | 低依赖的 JSON API、JWT/RBAC、事务业务 |
-| 跳转网关 | Go 1.26、Gin | 本地规则快照、Valkey 原子配额、低延迟 302 |
+| 转发网关 | Go 1.26、Gin | Host+端口+路径快照、Valkey 日 IP 次数、iframe/跳转/留存 |
 | 事件消费者 | Go、franz-go、ClickHouse Go Driver | Kafka 批消费、死信、ClickHouse 批写 |
-| 事务库 | PostgreSQL 18 | 用户、配置、链接、转化、任务、审计 |
-| 热状态 | Valkey 9 | 配置、频控、预算/Cap、幂等和热归因 |
+| 事务库 | PostgreSQL 18 | 用户、客户、渠道、入口、任务、审计 |
+| 热状态 | Valkey 9 | 北京自然日 IP 次数、日 IP 上限和频控 |
 | 事件流 | Kafka 4.1 | 削峰、解耦、重放和消费者故障隔离 |
-| 分析库 | ClickHouse 25.8 | 点击、路由、转化、回传和聚合报表 |
-| 入口 | Nginx | 管理 API、前端和跳转的统一反向代理 |
+| 分析库 | ClickHouse 25.8 | 访问与留存明细、转发报表 |
+| 入口 | Nginx | 管理后台、管理 API 和流量入口反向代理 |
 | 迁移 | Goose | PostgreSQL 与 ClickHouse 独立顺序迁移 |
 | 交付 | Docker Compose、Jenkins | 本地热更新、生产镜像、迁移和冒烟 |
 

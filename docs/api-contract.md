@@ -1,7 +1,7 @@
 # FlowX MVP API 契约
 
-> 基础路径：管理 API `/api/v1`；公开跳转 `/r`；广告主回传 `/postback/v1`。
-> 本文是文档阶段的接口基线；实现接口时再生成 OpenAPI 契约和前端类型。
+> 基础路径：管理 API `/api/v1`；公开入口按 Host + 端口 + 路径匹配推广链接，默认路径前缀 `/fx/`。
+> 联盟 Offer、转化和 Postback 不在本期接口范围。
 
 ## 1. 通用约定
 
@@ -109,20 +109,37 @@ HTTP_METHOD + "\n" + REQUEST_PATH + "\n" + TIMESTAMP + "\n" + NONCE + "\n" + SHA
 
 ## 3. 管理接口
 
-### 3.1 广告主与渠道
+### 3.1 客户、渠道与入口
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | `/advertisers` | admin/operator | 创建广告主 |
-| GET | `/advertisers` | admin/operator/finance | 游标列表 |
-| GET | `/advertisers/{id}` | admin/operator/finance | 详情 |
-| PATCH | `/advertisers/{id}` | admin/operator | 修改基础信息 |
-| POST | `/advertisers/{id}/status` | admin/operator | 启用/停用 |
-| POST | `/channels` | admin/operator | 创建渠道 |
-| GET | `/channels` | 按角色范围 | 列表 |
-| GET | `/channels/{id}` | 按角色范围 | 详情 |
-| PATCH | `/channels/{id}` | admin/operator | 修改 |
-| POST | `/channels/{id}/status` | admin/operator | 启用/停用 |
+| POST/GET | `/customers` | admin/operator；财务可读列表 | 客户维护与分页 |
+| PATCH | `/customers/{id}` | admin/operator | 修改客户 |
+| POST | `/customers/{id}/status` | admin/operator | 启用前需有启用产品链接 |
+| POST/GET | `/customer-links` | admin/operator | 客户产品链接 |
+| PATCH | `/customer-links/{id}` | admin/operator | 修改产品链接 |
+| POST | `/customer-links/{id}/health-check` | admin/operator | 检查可达性和 iframe |
+| POST/GET | `/channels` | 写：admin/operator；读：按角色范围 | 渠道 |
+| PATCH | `/channels/{id}` | admin/operator | 打开方式、来路、换链 |
+| GET/PUT | `/channels/{id}/customers` | admin/operator | 客户允许名单，空表示全部 |
+| GET/POST | `/channels/{id}/stats-scripts` | admin/operator | 统计脚本 |
+| GET/POST | `/channels/{id}/telegram-groups` | admin/operator | Telegram 群 |
+| POST | `/channels/{id}/rotate` | admin/operator | 立即换链 |
+| POST/GET | `/entry-domains` | admin/operator | 入口域名池 |
+| GET/POST | `/entry-ports` | admin/operator | 出链端口 |
+| POST/GET | `/promo-links` | 写：admin/operator；读：含渠道自身 | 推广链接 |
+| POST | `/promo-links/preview` | admin/operator | 批量预览 |
+| POST | `/promo-links/quick-batch` | admin/operator | 同渠道同步生成 1–20 条并返回完整 URL |
+| POST | `/promo-links/batch` | admin/operator | 批量生成任务 |
+| POST | `/promo-links/{id}/status` | admin/operator | active/retained/disabled |
+| GET/POST/PATCH | `/retain-targets` | admin/operator | 留存地址 |
+| GET/PATCH | `/relay-settings` | admin/operator；Telegram 仅 admin 菜单 | 全局策略与机器人 |
+| GET | `/telegram-outbox` | admin/operator | 发送记录 |
+| POST | `/telegram-outbox/{id}/retry` | admin/operator | 失败补发 |
+| GET | `/reports/overview` | 登录角色按渠道隔离 | 入口 PV、IP、计费 IP、收入 |
+| GET | `/reports/trends` | 登录角色按渠道隔离 | 小时趋势 |
+| GET | `/reports/clicks` | 登录角色按渠道隔离 | 访问明细；`visit_kind`、`device`、`overflow=1`（仅溢出）、`click_id`/`visit_id`、`min_risk`、时间范围 |
+| GET | `/trace/{visit_id}` | 登录角色按渠道隔离 | 单次访问 |
 
 创建广告主示例：
 
@@ -136,6 +153,8 @@ HTTP_METHOD + "\n" + REQUEST_PATH + "\n" + TIMESTAMP + "\n" + NONCE + "\n" + SHA
 ```
 
 状态接口统一请求：`{"status":"active","reason":"审核通过"}`。
+
+以下 3.2 至 3.5 为历史联盟接口说明，当前版本不再注册这些路由。
 
 ### 3.2 Offer 与推广地址
 
@@ -255,17 +274,18 @@ Offer 创建请求：
 
 ## 4. 公开接口
 
-### 4.1 跳转
+### 4.1 流量入口
 
-`GET /r/{short_code}`
+`GET {scheme}://{host}:{port}{path}`
 
-- 使用 Host 和实际监听端口共同确定域名端点。
-- 接受链接配置白名单内参数，未知参数不透传。
-- 成功返回 302；必须保留方法的特殊目标才使用 307。
-- 链接不存在、停用、过期或无安全目标时返回平台安全页，而不是暴露内部错误。
-- 响应带 `Cache-Control: no-store`、`X-Request-ID`。
+- 使用 Host、端口和路径在网关本地快照中查找推广链接。
+- 默认路径为 `/{prefix}/{short_code}`，前缀默认 `fx`。
+- 投放中链接按北京自然日 IP 次数选择客户，默认返回全屏 iframe HTML。
+- 留存链接 302 到留存地址；无目标时返回平台安全页。
+- 探测请求携带正确 `X-FlowX-Probe` 时不计入 PV/IP。
+- 响应带 `Cache-Control: no-store`。
 
-### 4.2 广告主转化
+### 4.2 广告主转化（已移出本期）
 
 `POST /postback/v1/conversions`
 

@@ -13,59 +13,40 @@ const pages: RouteRecordRaw[] = [
     meta: { title: '工作台' }
   },
   {
-    path: 'alliance/advertisers',
-    name: 'AdvertisersView',
-    component: () => import('../views/alliance/AdvertisersView.vue'),
-    meta: { title: '广告主' }
+    path: 'distribution/customers',
+    name: 'CustomersView',
+    component: () => import('../views/distribution/CustomersView.vue'),
+    meta: { title: '客户' }
   },
   {
-    path: 'alliance/channels',
-    name: 'ChannelsView',
-    component: () => import('../views/alliance/ChannelsView.vue'),
-    meta: { title: '流量渠道' }
+    path: 'distribution/customer-links',
+    name: 'CustomerLinksView',
+    component: () => import('../views/distribution/CustomerLinksView.vue'),
+    meta: { title: '客户链接' }
   },
   {
-    path: 'alliance/offers',
-    name: 'OffersView',
-    component: () => import('../views/alliance/OffersView.vue'),
-    meta: { title: '推广活动' }
-  },
-  {
-    path: 'alliance/destinations',
-    name: 'DestinationsView',
-    component: () => import('../views/alliance/DestinationsView.vue'),
-    meta: { title: '推广地址' }
-  },
-  {
-    path: 'data/conversions',
-    name: 'ConversionsView',
-    component: () => import('../views/alliance/ConversionsView.vue'),
-    meta: { title: '转化明细' }
-  },
-  { path: 'alliance/conversions', redirect: '/data/conversions' },
-  {
-    path: 'alliance/postbacks',
-    name: 'PostbacksView',
-    component: () => import('../views/alliance/PostbacksView.vue'),
-    meta: { title: '渠道回传' }
+    path: 'distribution/channels',
+    name: 'RelayChannelsView',
+    component: () => import('../views/distribution/RelayChannelsView.vue'),
+    meta: { title: '渠道' }
   },
   {
     path: 'distribution/links',
     name: 'LinksView',
     component: () => import('../views/distribution/LinksView.vue'),
-    meta: { title: '跟踪链接' }
+    meta: { title: '推广链接' }
   },
   {
-    path: 'distribution/smart-links',
-    name: 'SmartLinksView',
-    component: () => import('../views/distribution/SmartLinksView.vue'),
-    meta: { title: '智能链接' }
+    path: 'distribution/domains',
+    name: 'DomainsView',
+    component: () => import('../views/distribution/DomainsView.vue'),
+    meta: { title: '入口域名' }
   },
   {
-    path: 'distribution/rules',
-    name: 'RulesView',
-    component: () => import('../views/distribution/RulesView.vue'),
-    meta: { title: '分发规则' }
+    path: 'distribution/retain',
+    name: 'RetainView',
+    component: () => import('../views/distribution/RetainView.vue'),
+    meta: { title: '留存与换链' }
   },
   {
     path: 'distribution/jobs',
@@ -74,29 +55,26 @@ const pages: RouteRecordRaw[] = [
     meta: { title: '批量任务' }
   },
   {
-    path: 'distribution/domains',
-    name: 'DomainsView',
-    component: () => import('../views/distribution/DomainsView.vue'),
-    meta: { title: '域名端点' }
+    path: 'distribution/reports',
+    name: 'DistributionReportsView',
+    component: () => import('../views/distribution/DistributionReportsView.vue'),
+    meta: { title: '转发报表' }
   },
   {
-    path: 'data/clicks',
+    path: 'distribution/clicks',
     name: 'ClicksView',
     component: () => import('../views/data/ClicksView.vue'),
-    meta: { title: '点击明细' }
+    meta: { title: '访问明细' }
   },
   {
-    path: 'data/reports',
-    name: 'ReportsView',
-    component: () => import('../views/data/ReportsView.vue'),
-    meta: { title: '汇总报表' }
+    path: 'distribution/exports',
+    name: 'DistributionExportsView',
+    component: () => import('../views/distribution/DistributionExportsView.vue'),
+    meta: { title: '访问导出' }
   },
-  {
-    path: 'data/exports',
-    name: 'ExportsView',
-    component: () => import('../views/data/ExportsView.vue'),
-    meta: { title: '导出任务' }
-  },
+  { path: 'data/clicks', redirect: '/distribution/clicks' },
+  { path: 'data/reports', redirect: '/distribution/reports' },
+  { path: 'data/exports', redirect: '/distribution/exports' },
   {
     path: 'risk/lists',
     name: 'ListsView',
@@ -108,6 +86,12 @@ const pages: RouteRecordRaw[] = [
     name: 'EventsView',
     component: () => import('../views/risk/EventsView.vue'),
     meta: { title: '风险事件' }
+  },
+  {
+    path: 'system/telegram',
+    name: 'TelegramView',
+    component: () => import('../views/system/TelegramView.vue'),
+    meta: { title: 'Telegram 设置' }
   },
   {
     path: 'system/backups',
@@ -184,6 +168,12 @@ router.beforeEach(async (to) => {
       return `/login?redirect=${encodeURIComponent(to.fullPath)}`
     }
   }
+  const legacyDataRoutes: Record<string, string> = {
+    '/data/reports': '/distribution/reports',
+    '/data/exports': '/distribution/exports',
+    '/data/clicks': '/distribution/clicks'
+  }
+  if (legacyDataRoutes[to.path]) return legacyDataRoutes[to.path]
   if (!to.meta.public && !auth.menus.some((x) => x.path === to.path)) return '/403'
   return true
 })

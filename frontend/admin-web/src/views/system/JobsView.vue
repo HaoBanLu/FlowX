@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onActivated, onDeactivated, reactive, ref, watch } from 'vue'
 import { api } from '../../api/client'
 import { confirmAction } from '../../utils/confirm'
 import type { BatchJob } from '../../api/types'
@@ -28,6 +28,19 @@ async function cancel(id: string) {
   await api.post(`/jobs/${id}/cancel`)
   await load()
 }
+function showFailedOnly() {
+  filter.status = filter.status === 'failed' ? '' : 'failed'
+}
+let pollTimer: ReturnType<typeof setInterval> | undefined
+function syncPoll() {
+  clearInterval(pollTimer)
+  const busy = items.value.some((j) => j.status === 'queued' || j.status === 'running')
+  if (busy) pollTimer = setInterval(load, 8000)
+}
+onActivated(() => {
+  void load().then(syncPoll)
+})
+onDeactivated(() => clearInterval(pollTimer))
 async function download(v: BatchJob) {
   const r = await api.get(`/jobs/${v.id}/download`, { responseType: 'blob' })
   const u = URL.createObjectURL(r.data),
@@ -37,7 +50,6 @@ async function download(v: BatchJob) {
   a.click()
   URL.revokeObjectURL(u)
 }
-onMounted(load)
 watch(
   () => filter.status,
   () => {
@@ -45,10 +57,15 @@ watch(
     load()
   }
 )
+watch(items, syncPoll, { deep: true })
 </script>
 <template>
   <div>
-    <PageHeader title="任务中心" description="查看批量处理、导出和后台任务执行进度"
+    <PageHeader
+      title="批量任务"
+      description="查看推广链接批量生成等后台任务进度与下载；有排队或执行中的任务时每 8 秒自动刷新"
+      ><el-button :type="filter.status === 'failed' ? 'danger' : 'default'" @click="showFailedOnly"
+        >仅失败</el-button
       ><el-select v-model="filter.status" clearable placeholder="全部状态" style="width: 140px"
         ><el-option label="排队中" value="queued" /><el-option label="执行中" value="running" /><el-option
           label="成功"

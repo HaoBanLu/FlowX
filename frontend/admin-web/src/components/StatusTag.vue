@@ -17,6 +17,8 @@ const label: Record<string, string> = {
   failed: '失败',
   healthy: '正常',
   unhealthy: '异常',
+  retained: '留存',
+  sent: '已发送',
   pending_approval: '待审批',
   ready_to_switch: '验证完成'
 }

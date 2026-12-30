@@ -2,23 +2,20 @@ import { expect, test } from '@playwright/test'
 
 const routes = [
   '/dashboard',
-  '/alliance/advertisers',
-  '/alliance/channels',
-  '/alliance/offers',
-  '/alliance/destinations',
-  '/alliance/postbacks',
+  '/distribution/customers',
+  '/distribution/customer-links',
+  '/distribution/channels',
   '/distribution/links',
-  '/distribution/smart-links',
-  '/distribution/rules',
-  '/distribution/jobs',
   '/distribution/domains',
-  '/data/reports',
-  '/data/clicks',
-  '/data/conversions',
-  '/data/exports',
+  '/distribution/retain',
+  '/distribution/jobs',
+  '/distribution/reports',
+  '/distribution/clicks',
+  '/distribution/exports',
   '/risk/events',
   '/risk/lists',
   '/system/users',
+  '/system/telegram',
   '/system/backups',
   '/system/privacy',
   '/system/audit',
@@ -63,14 +60,14 @@ test('mixed layout switches side menu by top menu and can fall back to side layo
   await expect(topMenu).toBeVisible()
   await expect(page.locator('.sidebar')).toHaveCount(0)
 
-  await topMenu.getByText('联盟管理').click()
-  await expect(page).toHaveURL(/\/alliance\//)
-  await expect(page.locator('.sidebar')).toContainText('广告主')
-  await expect(page.locator('.sidebar')).not.toContainText('跟踪链接')
+  await topMenu.getByText('流量转发').click()
+  await expect(page).toHaveURL(/\/distribution\//)
+  await expect(page.locator('.sidebar')).toContainText('客户')
+  await expect(page.locator('.sidebar')).not.toContainText('广告主')
 
   await page.getByRole('button', { name: '切换布局' }).click()
   await expect(topMenu).toHaveCount(0)
-  await expect(page.locator('.sidebar')).toContainText('流量分发')
+  await expect(page.locator('.sidebar')).toContainText('流量转发')
   await page.reload()
   await expect(page.locator('.top-menu')).toHaveCount(0)
   await page.getByRole('button', { name: '切换布局' }).click()
@@ -78,12 +75,12 @@ test('mixed layout switches side menu by top menu and can fall back to side layo
 })
 
 test('view tabs keep page state until the tab is refreshed', async ({ page }) => {
-  await page.goto('/alliance/advertisers')
+  await page.goto('/distribution/customers')
   const nameFilter = page.locator('.page-main .el-form-item').filter({ hasText: '名称' }).locator('input')
   await nameFilter.fill('keepalive-check')
   await page.locator('.view-tab').filter({ hasText: '工作台' }).click()
   await expect(page).toHaveURL(/dashboard/)
-  await page.locator('.view-tab').filter({ hasText: '广告主' }).click()
+  await page.locator('.view-tab').filter({ hasText: '客户' }).click()
   await expect(nameFilter).toHaveValue('keepalive-check')
 
   await page.getByRole('button', { name: '标签页操作' }).click()
@@ -91,15 +88,34 @@ test('view tabs keep page state until the tab is refreshed', async ({ page }) =>
   await expect(nameFilter).toHaveValue('')
 })
 
-test('drawers stay open when the mask is clicked', async ({ page }) => {
-  await page.goto('/alliance/advertisers')
-  await page.getByRole('button', { name: '新增广告主' }).click()
-  const drawer = page.locator('.el-drawer').filter({ hasText: '新增广告主' })
+test('drawers close when the mask is clicked', async ({ page }) => {
+  await page.goto('/distribution/customers')
+  await page.getByRole('button', { name: '新增客户' }).click()
+  const drawer = page.locator('.el-drawer').filter({ hasText: '新增客户' })
   await expect(drawer).toBeVisible()
   await page.locator('.el-overlay').click({ position: { x: 8, y: 8 } })
-  await expect(drawer).toBeVisible()
-  await drawer.getByRole('button', { name: '取消' }).click()
   await expect(drawer).toBeHidden()
+})
+
+test('channel row opens promo links with channel_id in the URL', async ({ page }) => {
+  await page.goto('/distribution/channels')
+  const promoLink = page.getByRole('button', { name: '推广链接' }).first()
+  if (!(await promoLink.isVisible())) return
+  await promoLink.click()
+  await expect(page).toHaveURL(/\/distribution\/links(\?.*)?channel_id=/)
+})
+
+test('dashboard overflow metric opens filtered visit list', async ({ page }) => {
+  await page.goto('/dashboard')
+  await page.locator('.metric-card').filter({ hasText: '溢出打开' }).click()
+  await expect(page).toHaveURL(/\/distribution\/clicks\?.*overflow=1/)
+})
+
+test('legacy data routes redirect into distribution pages', async ({ page }) => {
+  await page.goto('/data/reports')
+  await expect(page).toHaveURL(/\/distribution\/reports/)
+  await page.goto('/data/clicks')
+  await expect(page).toHaveURL(/\/distribution\/clicks/)
 })
 
 test('responsive shell has no page-level horizontal overflow', async ({ page, isMobile }) => {

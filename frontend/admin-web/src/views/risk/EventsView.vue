@@ -77,7 +77,7 @@ onMounted(load)
 
 <template>
   <div>
-    <PageHeader title="风险事件" description="复核高风险点击证据并记录人工处置">
+    <PageHeader title="风险事件" description="复核高风险访问证据并记录人工处置">
       <el-button @click="load">刷新</el-button>
     </PageHeader>
     <el-card class="page-card">
@@ -86,7 +86,7 @@ onMounted(load)
           <el-input-number v-model="filter.min_risk" :min="0" :max="100" />
         </el-form-item>
         <el-form-item label="渠道编号"><el-input v-model="filter.channel_id" clearable /></el-form-item>
-        <el-form-item label="推广活动编号"><el-input v-model="filter.offer_id" clearable /></el-form-item>
+        <el-form-item label="客户编号"><el-input v-model="filter.offer_id" clearable /></el-form-item>
         <el-form-item label="风险原因">
           <el-select v-model="filter.reason" clearable style="width: 180px">
             <el-option v-for="(label, value) in reasonLabels" :key="value" :label="label" :value="value" />
@@ -98,7 +98,7 @@ onMounted(load)
         <el-table-column prop="occurred_at" label="时间" width="180">
           <template #default="s">{{ formatTime(s.row.occurred_at) }}</template>
         </el-table-column>
-        <el-table-column label="点击编号" min-width="210"
+        <el-table-column label="访问编号" min-width="210"
           ><template #default="s"><CopyText :text="s.row.click_id" /></template
         ></el-table-column>
         <el-table-column prop="risk_score" label="风险分" width="90">
@@ -144,10 +144,10 @@ onMounted(load)
     </el-card>
     <el-drawer v-model="drawer" title="风险事件复核" size="min(620px,100%)">
       <el-descriptions v-if="detail" :column="1" border>
-        <el-descriptions-item label="点击编号"><CopyText :text="detail.click_id" /></el-descriptions-item>
+        <el-descriptions-item label="访问编号"><CopyText :text="detail.click_id" /></el-descriptions-item>
         <el-descriptions-item label="匿名用户"><CopyText :text="detail.subject_id" /></el-descriptions-item>
         <el-descriptions-item label="渠道"><CopyText :text="detail.channel_id" /></el-descriptions-item>
-        <el-descriptions-item label="推广活动"><CopyText :text="detail.offer_id" /></el-descriptions-item>
+        <el-descriptions-item label="客户"><CopyText :text="detail.offer_id" /></el-descriptions-item>
         <el-descriptions-item label="风险原因">{{
           detail.risk_reasons?.map((x: string) => reasonLabels[x] || x).join('、')
         }}</el-descriptions-item>

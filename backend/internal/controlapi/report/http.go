@@ -82,17 +82,19 @@ func (h *Handler) trends(c *gin.Context) {
 
 func (h *Handler) loadTrends(ctx context.Context, c *gin.Context, scope string) ([]trendPoint, error) {
 	from, to := rangeTime(c)
-	offer, link := c.Query("offer_id"), c.Query("link_id")
+	customer, link := c.Query("customer_id"), c.Query("link_id")
 	from = from.Truncate(time.Hour)
 	to = to.Truncate(time.Hour).Add(time.Hour)
 	points := map[time.Time]*trendPoint{}
 	for at := from; at.Before(to); at = at.Add(time.Hour) {
 		points[at] = &trendPoint{Bucket: at, Revenue: "0", Cost: "0", Profit: "0"}
 	}
-	rows, err := h.ch.Query(ctx, `SELECT toStartOfHour(event_time),count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?))AND(?='' OR offer_id=toUUIDOrZero(?))AND(?='' OR link_id=toUUIDOrZero(?)) GROUP BY 1 ORDER BY 1`, from, to, scope, scope, offer, offer, link, link)
+	rows, err := h.ch.Query(ctx, `SELECT toStartOfHour(event_time),countIf(visit_kind='relay'),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)) FROM visit_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?))AND(?='' OR customer_id=toUUIDOrZero(?))AND(?='' OR link_id=toUUIDOrZero(?)) GROUP BY 1 ORDER BY 1`, from, to, scope, scope, customer, customer, link, link)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
+	hidePrice := auth.CurrentUser(c).RoleCode == "channel"
 	for rows.Next() {
 		var bucket time.Time
 		var clicks, visitors uint64
@@ -100,26 +102,14 @@ func (h *Handler) loadTrends(ctx context.Context, c *gin.Context, scope string) 
 		if rows.Scan(&bucket, &clicks, &visitors, &revenue, &cost) == nil {
 			bucket = bucket.UTC()
 			if p := points[bucket]; p != nil {
-				p.Clicks, p.UniqueVisitors, p.Revenue, p.Cost = clicks, visitors, revenue, cost
-			}
-		}
-	}
-	rows.Close()
-	pgRows, err := h.pg.Query(ctx, `SELECT date_trunc('hour',occurred_at),count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND($4='' OR offer_id=$4::uuid)AND($5='' OR link_id=$5::uuid)AND status='approved' GROUP BY 1`, from, to, scope, offer, link)
-	if err == nil {
-		for pgRows.Next() {
-			var bucket time.Time
-			var conversions int64
-			var revenue, cost string
-			if pgRows.Scan(&bucket, &conversions, &revenue, &cost) == nil {
-				if p := points[bucket.UTC()]; p != nil {
-					p.Conversions = conversions
-					p.Revenue = addDecimalStrings(p.Revenue, revenue)
-					p.Cost = addDecimalStrings(p.Cost, cost)
+				p.Clicks, p.UniqueVisitors, p.Cost = clicks, visitors, cost
+				if hidePrice {
+					p.Revenue = "0"
+				} else {
+					p.Revenue = revenue
 				}
 			}
 		}
-		pgRows.Close()
 	}
 	result := make([]trendPoint, 0, len(points))
 	for at := from; at.Before(to); at = at.Add(time.Hour) {
@@ -179,24 +169,18 @@ func (h *Handler) overview(c *gin.Context) {
 
 func (h *Handler) loadOverview(ctx context.Context, c *gin.Context, scope string) (gin.H, error) {
 	from, to := rangeTime(c)
-	offer, link := c.Query("offer_id"), c.Query("link_id")
-	var clicks, uv, risky uint64
+	customer, link := c.Query("customer_id"), c.Query("link_id")
+	var pv, uv, ips, billed, retain, overflow, risky uint64
 	var revenue, cost string
-	err := h.ch.QueryRow(ctx, `SELECT count(),uniqExact(anonymous_subject_id),toString(sum(revenue)),toString(sum(cost)),countIf(risk_score>=70) FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?))`, from, to, scope, scope, offer, offer, link, link).Scan(&clicks, &uv, &revenue, &cost, &risky)
+	err := h.ch.QueryRow(ctx, `SELECT countIf(visit_kind='relay'),uniqExact(anonymous_subject_id),uniqExact(ip_hash),countIf(billed_ip=1),countIf(visit_kind='retain'),countIf(overflow=1),toString(sumIf(revenue,visit_kind='relay')),toString(sumIf(cost,visit_kind='relay')),countIf(risk_score>=70) FROM visit_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR customer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?))`, from, to, scope, scope, customer, customer, link, link).Scan(&pv, &uv, &ips, &billed, &retain, &overflow, &revenue, &cost, &risky)
 	if err != nil {
 		return nil, err
 	}
-	var conversions int64
-	var conversionRevenue, conversionCost string
-	_ = h.pg.QueryRow(ctx, `SELECT count(*),COALESCE(sum(amount),0)::text,COALESCE(sum(payout),0)::text FROM fx_conversions WHERE occurred_at>=$1 AND occurred_at<$2 AND($3='' OR channel_id=$3::uuid)AND($4='' OR offer_id=$4::uuid)AND status='approved'`, from, to, scope, offer).Scan(&conversions, &conversionRevenue, &conversionCost)
-	r, _ := decimal.NewFromString(revenue)
-	cr, _ := decimal.NewFromString(conversionRevenue)
-	co, _ := decimal.NewFromString(cost)
-	cc, _ := decimal.NewFromString(conversionCost)
-	revenue = r.Add(cr).String()
-	cost = co.Add(cc).String()
-	profit, epc, cvr, roi := financialMetrics(revenue, cost, clicks, conversions)
-	return gin.H{"clicks": clicks, "unique_visitors": uv, "conversions": conversions, "revenue": revenue, "cost": cost, "profit": profit, "epc": epc, "cvr": cvr, "roi": roi, "risk_clicks": risky, "from": from, "to": to}, nil
+	if auth.CurrentUser(c).RoleCode == "channel" {
+		revenue = "0"
+	}
+	profit, epc, _, roi := financialMetrics(revenue, cost, pv, 0)
+	return gin.H{"clicks": pv, "pv": pv, "unique_visitors": uv, "unique_ips": ips, "billed_ips": billed, "retain_visits": retain, "overflow": overflow, "conversions": 0, "revenue": revenue, "cost": cost, "profit": profit, "epc": epc, "cvr": "0", "roi": roi, "risk_clicks": risky, "from": from, "to": to}, nil
 }
 func (h *Handler) clicks(c *gin.Context) {
 	scope, yes := h.scope(c)
@@ -204,37 +188,48 @@ func (h *Handler) clicks(c *gin.Context) {
 		return
 	}
 	from, to := rangeTime(c)
-	offer, link, dest, country, device, sub1 := c.Query("offer_id"), c.Query("link_id"), c.Query("destination_id"), c.Query("country"), c.Query("device"), c.Query("sub1")
-	clickID := c.Query("click_id")
+	customer, link, device, kind := c.Query("customer_id"), c.Query("link_id"), c.Query("device"), c.Query("visit_kind")
+	visitID := c.Query("click_id")
+	if visitID == "" {
+		visitID = c.Query("visit_id")
+	}
 	minRisk, _ := strconv.Atoi(c.DefaultQuery("min_risk", "0"))
 	if minRisk < 0 || minRisk > 100 {
 		minRisk = 0
 	}
-	where := ` FROM click_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?)) AND (?='' OR destination_id=toUUIDOrZero(?)) AND (?='' OR country=?) AND (?='' OR device_type=?) AND (?='' OR sub1=?) AND (?='' OR click_id=toUUIDOrZero(?)) AND risk_score>=?`
-	args := []any{from, to, scope, scope, offer, offer, link, link, dest, dest, country, country, device, device, sub1, sub1, clickID, clickID, minRisk}
+	overflowOnly := c.Query("overflow") == "1"
+	where := ` FROM visit_events WHERE event_time>=? AND event_time<? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR customer_id=toUUIDOrZero(?)) AND (?='' OR link_id=toUUIDOrZero(?)) AND (?='' OR device_type=?) AND (?='' OR visit_kind=?) AND (?='' OR visit_id=toUUIDOrZero(?)) AND risk_score>=?`
+	args := []any{from, to, scope, scope, customer, customer, link, link, device, device, kind, kind, visitID, visitID, minRisk}
+	if overflowOnly {
+		where += ` AND overflow=1`
+	}
 	var total uint64
 	if err := h.ch.QueryRow(c, `SELECT count()`+where, args...).Scan(&total); err != nil {
 		c.JSON(500, gin.H{"code": "ANALYTICS_ERROR"})
 		return
 	}
 	page, size := reportPage(c)
-	rows, err := h.ch.Query(c, `SELECT event_time,click_id,channel_id,offer_id,link_id,destination_id,anonymous_subject_id,country,device_type,os,browser,referer_domain,sub1,risk_score,toString(revenue),toString(cost),redirect_status,latency_ms`+where+` ORDER BY event_time DESC LIMIT ? OFFSET ?`, append(args, size, (page-1)*size)...)
+	rows, err := h.ch.Query(c, `SELECT event_time,visit_id,channel_id,customer_id,link_id,customer_link_id,anonymous_subject_id,device_type,os,browser,referer_domain,host,path,open_mode,visit_kind,ip_seq,overflow,billed_ip,risk_score,toString(revenue),toString(cost),latency_ms`+where+` ORDER BY event_time DESC LIMIT ? OFFSET ?`, append(args, size, (page-1)*size)...)
 	if err != nil {
-		slog.Error("click list query failed", "error", err)
+		slog.Error("visit list query failed", "error", err)
 		c.JSON(500, gin.H{"code": "ANALYTICS_ERROR"})
 		return
 	}
 	defer rows.Close()
+	hidePrice := auth.CurrentUser(c).RoleCode == "channel"
 	items := []gin.H{}
 	for rows.Next() {
 		var at time.Time
-		var click, channel, offer, link, dest uuid.UUID
-		var subject, country, device, osv, browser, referer, sub, revenue, cost string
-		var risk uint8
-		var status uint16
+		var visit, channel, customerID, linkID, product uuid.UUID
+		var subject, deviceName, osv, browser, referer, host, path, mode, visitKind, revenue, cost string
+		var seq uint16
+		var overflow, billed, risk uint8
 		var latency uint32
-		if rows.Scan(&at, &click, &channel, &offer, &link, &dest, &subject, &country, &device, &osv, &browser, &referer, &sub, &risk, &revenue, &cost, &status, &latency) == nil {
-			items = append(items, gin.H{"occurred_at": at, "click_id": click, "channel_id": channel, "offer_id": offer, "link_id": link, "destination_id": dest, "subject_id": subject, "country": country, "device": device, "os": osv, "browser": browser, "referer": referer, "sub1": sub, "risk_score": risk, "revenue": revenue, "cost": cost, "status": status, "latency_ms": latency})
+		if rows.Scan(&at, &visit, &channel, &customerID, &linkID, &product, &subject, &deviceName, &osv, &browser, &referer, &host, &path, &mode, &visitKind, &seq, &overflow, &billed, &risk, &revenue, &cost, &latency) == nil {
+			if hidePrice {
+				revenue = "0"
+			}
+			items = append(items, gin.H{"occurred_at": at, "click_id": visit, "visit_id": visit, "channel_id": channel, "customer_id": customerID, "link_id": linkID, "customer_link_id": product, "subject_id": subject, "device": deviceName, "os": osv, "browser": browser, "referer": referer, "host": host, "path": path, "open_mode": mode, "visit_kind": visitKind, "ip_seq": seq, "overflow": overflow == 1, "billed_ip": billed == 1, "risk_score": risk, "revenue": revenue, "cost": cost, "latency_ms": latency})
 		}
 	}
 	c.JSON(200, gin.H{"code": "OK", "data": gin.H{"items": items, "page": page, "page_size": size, "total": total}})
@@ -261,22 +256,11 @@ func (h *Handler) trace(c *gin.Context) {
 		return
 	}
 	var at time.Time
-	var channel, offer, link, dest uuid.UUID
-	var subject string
-	if h.ch.QueryRow(c, `SELECT event_time,channel_id,offer_id,link_id,destination_id,anonymous_subject_id FROM click_attribution_index WHERE click_id=? AND(?='' OR channel_id=toUUIDOrZero(?))ORDER BY event_time DESC LIMIT 1`, click, scope, scope).Scan(&at, &channel, &offer, &link, &dest, &subject) != nil {
+	var channel, customer, link, product uuid.UUID
+	var subject, host, path, mode, kind string
+	if h.ch.QueryRow(c, `SELECT event_time,channel_id,customer_id,link_id,customer_link_id,anonymous_subject_id,host,path,open_mode,visit_kind FROM visit_events WHERE visit_id=? AND(?='' OR channel_id=toUUIDOrZero(?))ORDER BY event_time DESC LIMIT 1`, click, scope, scope).Scan(&at, &channel, &customer, &link, &product, &subject, &host, &path, &mode, &kind) != nil {
 		c.JSON(404, gin.H{"code": "NOT_FOUND"})
 		return
 	}
-	rows, _ := h.pg.Query(c, `SELECT id,status,advertiser_order_id,event_type,amount::text,payout::text,occurred_at FROM fx_conversions WHERE click_id=$1 ORDER BY occurred_at`, click)
-	defer rows.Close()
-	conversions := []gin.H{}
-	for rows.Next() {
-		var id uuid.UUID
-		var status, order, event, amount, payout string
-		var occurred time.Time
-		if rows.Scan(&id, &status, &order, &event, &amount, &payout, &occurred) == nil {
-			conversions = append(conversions, gin.H{"id": id, "status": status, "order_id": order, "event_type": event, "amount": amount, "payout": payout, "occurred_at": occurred})
-		}
-	}
-	c.JSON(200, gin.H{"code": "OK", "data": gin.H{"click": gin.H{"click_id": click, "occurred_at": at, "channel_id": channel, "offer_id": offer, "link_id": link, "destination_id": dest, "subject_id": subject}, "conversions": conversions}})
+	c.JSON(200, gin.H{"code": "OK", "data": gin.H{"click": gin.H{"click_id": click, "visit_id": click, "occurred_at": at, "channel_id": channel, "customer_id": customer, "link_id": link, "customer_link_id": product, "subject_id": subject, "host": host, "path": path, "open_mode": mode, "visit_kind": kind}, "conversions": []gin.H{}}})
 }

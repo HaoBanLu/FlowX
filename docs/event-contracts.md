@@ -23,10 +23,10 @@
 
 | Topic | 分区键 | 事件类型 |
 |---|---|---|
-| `traffic.events.v1` | `click_id` | `traffic.decision.v1`、`traffic.trafficback.v1` |
-| `conversion.events.v1` | `click_id` | `conversion.received.v1`、`conversion.status_changed.v1`、`conversion.attributed.v1` |
-| `postback.events.v1` | `channel_id` | `postback.queued.v1`、`postback.attempted.v1`、`postback.succeeded.v1`、`postback.failed.v1` |
-| `config.events.v1` | `resource_id` | `config.published.v1`、`config.disabled.v1` |
+| `traffic.events.v1` | `visit_id` | `traffic.visit` |
+| `conversion.events.v1` | 保留 Topic，本期不生产转化事件 |  |
+| `postback.events.v1` | 保留 Topic，本期不生产回传事件 |  |
+| `config.events.v1` | `resource_id` | 配置变更预留 |
 
 每个正常 Topic 对应一个 `.dlq` Topic。实现阶段为死信事件生成独立 Schema。
 

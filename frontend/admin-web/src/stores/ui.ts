@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import type { LayoutMode } from '../utils/menu'
 export interface VisitedView {
   path: string
+  /** Last visited URL including search; used when re-opening a tab. */
+  fullPath?: string
   title: string
   name?: string
   pinned?: boolean
@@ -66,7 +68,12 @@ export const useUiStore = defineStore('ui', {
     },
     visit(view: VisitedView) {
       const existing = this.visited.find((item) => item.path === view.path)
-      if (existing) Object.assign(existing, { title: view.title, name: view.name })
+      if (existing)
+        Object.assign(existing, {
+          title: view.title,
+          name: view.name,
+          fullPath: view.fullPath || existing.fullPath || view.path
+        })
       else {
         while (this.visited.length >= maxVisitedTabs) {
           const removable = this.visited.findIndex((item) => !item.pinned)

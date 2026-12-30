@@ -71,17 +71,17 @@ watch(
     <section class="login-brand-panel">
       <div class="brand"><span>F</span><strong>FlowX</strong></div>
       <div class="brand-copy">
-        <div class="eyebrow">联盟与智能流量分发平台</div>
-        <h1><span>让每一次真实流量</span><span>产生更高价值</span></h1>
-        <p>联盟管理、智能流量分发、转化归因与风险分析，在一个稳定高效的平台中完成。</p>
+        <div class="eyebrow">流量转发平台</div>
+        <h1><span>让每一次真实打开</span><span>按收益转给客户</span></h1>
+        <p>维护客户产品链接和渠道入口，按日 IP 次数高价优先转发，并留下可核对的访问统计。</p>
         <div class="feature-list">
           <div>
             <Icon icon="ep:data-analysis" /><span
-              ><b>实时洞察</b><small>流量、转化和利润一目了然</small></span
+              ><b>实时洞察</b><small>入口 PV、计费 IP 和收入一目了然</small></span
             >
           </div>
           <div>
-            <Icon icon="ep:connection" /><span><b>智能分发</b><small>规则与收益策略灵活组合</small></span>
+            <Icon icon="ep:connection" /><span><b>按日分配</b><small>同一 IP 先打满高价客户次数</small></span>
           </div>
           <div>
             <Icon icon="ep:lock" /><span><b>安全可审计</b><small>权限隔离与关键操作留痕</small></span>
@@ -133,7 +133,7 @@ watch(
         </el-form>
         <div class="security-tip"><Icon icon="ep:circle-check" /> 连接受安全策略保护，操作将写入审计日志</div>
       </div>
-      <footer>© {{ year }} FlowX · 联盟与智能流量分发系统</footer>
+      <footer>© {{ year }} FlowX · 流量转发系统</footer>
     </section>
   </main>
 </template>

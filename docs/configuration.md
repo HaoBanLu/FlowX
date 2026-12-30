@@ -47,6 +47,8 @@
 | `FLOWX_RAW_EVENT_RETENTION_DAYS` | `90`（上线前由法务确认） |
 | `FLOWX_BACKUP_DIR` | `/backups` |
 | `FLOWX_BACKUP_RETAIN` | `3` |
+| `FLOWX_TRAFFIC_PORT` | `8088` |
+| `FLOWX_PROBE_TOKEN` | 空；探测请求携带匹配的 `X-FlowX-Probe` 时不计 PV/IP |
 
 ## 5. 密钥规则
 

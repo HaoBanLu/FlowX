@@ -61,6 +61,7 @@ function visitCurrent() {
   if (route.path !== '/_refresh')
     ui.visit({
       path: route.path,
+      fullPath: route.fullPath,
       title: currentTitle.value,
       name: route.name ? String(route.name) : undefined
     })

@@ -37,10 +37,11 @@ func New(db *pgxpool.Pool, audit *auth.Service) *Handler {
 	kafka, _ := kgo.NewClient(kgo.SeedBrokers(businessEnv("FLOWX_KAFKA_BROKERS", "kafka:9092")))
 	ch, _ := sql.Open("clickhouse", businessEnv("FLOWX_CLICKHOUSE_DSN", "clickhouse://flowx:change-me-local-only@clickhouse:9000/flowx"))
 	h := &Handler{db: db, audit: audit, cancel: cancel, redis: rdb, kafka: kafka, ch: ch}
-	_, _ = db.Exec(ctx, `UPDATE fx_jobs SET status='queued',updated_at=now()WHERE job_type='link_batch_create' AND status='running' AND updated_at<now()-interval '5 minutes'`)
+	_, _ = db.Exec(ctx, `UPDATE fx_jobs SET status='queued',updated_at=now()WHERE job_type IN('link_batch_create','promo_batch_create') AND status='running' AND updated_at<now()-interval '5 minutes'`)
 	go h.healthLoop(ctx)
 	go h.jobLoop(ctx)
 	go h.deletionLoop(ctx)
+	go h.relayLoop(ctx)
 	return h
 }
 func (h *Handler) Close() {
@@ -61,48 +62,26 @@ func businessEnv(k, d string) string {
 }
 
 func (h *Handler) Register(r *gin.RouterGroup) {
-	r.POST("/advertisers", h.createAdvertiser)
-	r.GET("/advertisers", h.listAdvertisers)
-	r.GET("/advertisers/:id", h.getAdvertiser)
-	r.GET("/advertisers/:id/impact", h.advertiserImpact)
-	r.PATCH("/advertisers/:id", h.updateAdvertiser)
-	r.POST("/advertisers/:id/status", h.advertiserStatus)
+	h.registerRelayRoutes(r)
 	r.POST("/channels", h.createChannel)
-	r.GET("/channels", h.listChannels)
 	r.GET("/channels/:id", h.getChannel)
 	r.GET("/channels/:id/impact", h.channelImpact)
 	r.PATCH("/channels/:id", h.updateChannel)
 	r.POST("/channels/:id/status", h.channelStatus)
-	r.POST("/offers", h.createOffer)
-	r.GET("/offers", h.listOffers)
-	r.GET("/offers/:id", h.getOffer)
-	r.GET("/offers/:id/impact", h.offerImpact)
-	r.PATCH("/offers/:id", h.updateOffer)
-	r.POST("/offers/:id/status", h.offerStatus)
-	r.POST("/offers/:id/destinations", h.createDestination)
-	r.GET("/offers/:id/destinations", h.listDestinations)
-	r.PATCH("/destinations/:id", h.updateDestination)
-	r.POST("/destinations/:id/health-check", h.healthDestination)
-	r.POST("/domain-endpoints", h.createDomain)
-	r.GET("/domain-endpoints", h.listDomains)
-	r.PATCH("/domain-endpoints/:id", h.updateDomain)
-	r.POST("/domain-endpoints/:id/health-check", h.healthDomain)
-	h.registerLinkRoutes(r)
-	h.registerRuleRoutes(r)
+	r.GET("/jobs", h.listJobs)
+	r.POST("/jobs/:id/cancel", h.cancelJob)
+	r.GET("/jobs/:id/download", h.downloadJob)
 	h.registerRiskRoutes(r)
 	h.registerBackupRoutes(r)
-	h.registerOptimizerRoutes(r)
 	h.registerUserRoutes(r)
 	h.registerPrivacyRoutes(r)
-	r.GET("/system/status", h.systemStatus)
-	r.GET("/dashboard/alerts", h.dashboardAlerts)
 }
 func (h *Handler) dashboardAlerts(c *gin.Context) {
 	counts := gin.H{}
 	queries := map[string]string{
-		"domain_errors":      `SELECT count(*) FROM fx_domain_endpoints WHERE status NOT IN('active','healthy')`,
-		"destination_errors": `SELECT count(*) FROM fx_destinations WHERE status='unhealthy'`,
-		"postback_failures":  `SELECT count(*) FROM fx_postback_deliveries WHERE status='failed'`,
+		"domain_errors":      `SELECT count(*) FROM fx_entry_domains WHERE status NOT IN('active')`,
+		"destination_errors": `SELECT count(*) FROM fx_customer_links WHERE status='unhealthy'`,
+		"postback_failures":  `SELECT count(*) FROM fx_telegram_outbox WHERE status='failed'`,
 		"job_failures":       `SELECT count(*) FROM fx_jobs WHERE status='failed'`,
 	}
 	for key, query := range queries {
@@ -132,12 +111,12 @@ func (h *Handler) channelImpact(c *gin.Context) {
 	if !yes {
 		return
 	}
-	var links, conversions int64
-	err := h.db.QueryRow(c, `SELECT (SELECT count(*) FROM fx_tracking_links WHERE channel_id=$1),(SELECT count(*) FROM fx_conversions WHERE channel_id=$1)`, id).Scan(&links, &conversions)
+	var links int64
+	err := h.db.QueryRow(c, `SELECT count(*) FROM fx_promo_links WHERE channel_id=$1`, id).Scan(&links)
 	if dbError(c, err) {
 		return
 	}
-	ok(c, gin.H{"links": links, "conversions": conversions})
+	ok(c, gin.H{"links": links, "conversions": 0})
 }
 func (h *Handler) offerImpact(c *gin.Context) {
 	id, yes := pathID(c)
@@ -249,16 +228,35 @@ func (h *Handler) updateAdvertiser(c *gin.Context) {
 func (h *Handler) advertiserStatus(c *gin.Context) { h.status(c, "fx_advertisers", "advertiser") }
 
 type channel struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	Status      string    `json:"status"`
-	DefaultCost string    `json:"default_cost"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID                  uuid.UUID  `json:"id"`
+	Name                string     `json:"name"`
+	Status              string     `json:"status"`
+	DefaultCost         string     `json:"default_cost"`
+	OpenMode            string     `json:"open_mode"`
+	ReferrerMode        string     `json:"referrer_mode"`
+	ReferrerDomain      string     `json:"referrer_domain"`
+	PageObfuscate       bool       `json:"page_obfuscate"`
+	StatsKeepPlain      bool       `json:"stats_keep_plain"`
+	RotateEnabled       bool       `json:"rotate_enabled"`
+	RotateIntervalHours int        `json:"rotate_interval_hours"`
+	RotateCount         int        `json:"rotate_count"`
+	RetainEnabled       bool       `json:"retain_enabled"`
+	LoginUserID         *uuid.UUID `json:"login_user_id"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 type channelInput struct {
-	Name        string `json:"name" binding:"required,max=160"`
-	DefaultCost string `json:"default_cost" binding:"required"`
+	Name                string `json:"name" binding:"required,max=160"`
+	DefaultCost         string `json:"default_cost" binding:"required"`
+	OpenMode            string `json:"open_mode"`
+	ReferrerMode        string `json:"referrer_mode"`
+	ReferrerDomain      string `json:"referrer_domain"`
+	PageObfuscate       bool   `json:"page_obfuscate"`
+	StatsKeepPlain      *bool  `json:"stats_keep_plain"`
+	RotateEnabled       bool   `json:"rotate_enabled"`
+	RotateIntervalHours int    `json:"rotate_interval_hours"`
+	RotateCount         int    `json:"rotate_count"`
+	RetainEnabled       *bool  `json:"retain_enabled"`
 }
 
 func (h *Handler) createChannel(c *gin.Context) {
@@ -267,7 +265,32 @@ func (h *Handler) createChannel(c *gin.Context) {
 		return
 	}
 	var v channel
-	err := h.db.QueryRow(c, `INSERT INTO fx_channels(name,default_cost)VALUES($1,$2::numeric)RETURNING id,name,status,default_cost::text,created_at,updated_at`, strings.TrimSpace(in.Name), in.DefaultCost).Scan(&v.ID, &v.Name, &v.Status, &v.DefaultCost, &v.CreatedAt, &v.UpdatedAt)
+	openMode, referrerMode := in.OpenMode, in.ReferrerMode
+	if openMode == "" {
+		openMode = "iframe"
+	}
+	if referrerMode == "" {
+		referrerMode = "pass"
+	}
+	if referrerMode == "fixed" && strings.TrimSpace(in.ReferrerDomain) == "" {
+		c.JSON(400, gin.H{"code": "REFERRER_DOMAIN_REQUIRED"})
+		return
+	}
+	keepPlain, retain := true, true
+	if in.StatsKeepPlain != nil {
+		keepPlain = *in.StatsKeepPlain
+	}
+	if in.RetainEnabled != nil {
+		retain = *in.RetainEnabled
+	}
+	interval, count := in.RotateIntervalHours, in.RotateCount
+	if interval < 1 {
+		interval = 24
+	}
+	if count < 1 {
+		count = 1
+	}
+	err := h.db.QueryRow(c, `INSERT INTO fx_channels(name,default_cost,open_mode,referrer_mode,referrer_domain,page_obfuscate,stats_keep_plain,rotate_enabled,rotate_interval_hours,rotate_count,retain_enabled)VALUES($1,$2::numeric,$3,$4,$5,$6,$7,$8,$9,$10,$11)RETURNING id,name,status,default_cost::text,open_mode,referrer_mode,referrer_domain,page_obfuscate,stats_keep_plain,rotate_enabled,rotate_interval_hours,rotate_count,retain_enabled,login_user_id,created_at,updated_at`, strings.TrimSpace(in.Name), in.DefaultCost, openMode, referrerMode, in.ReferrerDomain, in.PageObfuscate, keepPlain, in.RotateEnabled, interval, count, retain).Scan(&v.ID, &v.Name, &v.Status, &v.DefaultCost, &v.OpenMode, &v.ReferrerMode, &v.ReferrerDomain, &v.PageObfuscate, &v.StatsKeepPlain, &v.RotateEnabled, &v.RotateIntervalHours, &v.RotateCount, &v.RetainEnabled, &v.LoginUserID, &v.CreatedAt, &v.UpdatedAt)
 	if dbError(c, err) {
 		return
 	}
@@ -276,11 +299,19 @@ func (h *Handler) createChannel(c *gin.Context) {
 }
 func (h *Handler) listChannels(c *gin.Context) {
 	status, name := c.Query("status"), c.Query("name")
+	scope := ""
+	if u := auth.CurrentUser(c); u.RoleCode == "channel" {
+		_ = h.db.QueryRow(c, `SELECT id::text FROM fx_channels WHERE login_user_id=$1`, u.ID).Scan(&scope)
+		if scope == "" {
+			c.JSON(403, gin.H{"code": "CHANNEL_SCOPE_MISSING"})
+			return
+		}
+	}
 	var total int64
-	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_channels WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')`, status, name).Scan(&total)) {
+	if dbError(c, h.db.QueryRow(c, `SELECT count(*) FROM fx_channels WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')AND($3='' OR id=$3::uuid)`, status, name, scope).Scan(&total)) {
 		return
 	}
-	rows, err := h.db.Query(c, `SELECT id,name,status,default_cost::text,created_at,updated_at FROM fx_channels WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')ORDER BY created_at DESC,id DESC LIMIT $3 OFFSET $4`, status, name, pageLimit(c), pageOffset(c))
+	rows, err := h.db.Query(c, `SELECT id,name,status,default_cost::text,open_mode,referrer_mode,referrer_domain,page_obfuscate,stats_keep_plain,rotate_enabled,rotate_interval_hours,rotate_count,retain_enabled,login_user_id,created_at,updated_at FROM fx_channels WHERE($1='' OR status=$1)AND($2='' OR name ILIKE $2||'%')AND($3='' OR id=$3::uuid)ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5`, status, name, scope, pageLimit(c), pageOffset(c))
 	if dbError(c, err) {
 		return
 	}
@@ -288,7 +319,7 @@ func (h *Handler) listChannels(c *gin.Context) {
 	items := []channel{}
 	for rows.Next() {
 		var v channel
-		if rows.Scan(&v.ID, &v.Name, &v.Status, &v.DefaultCost, &v.CreatedAt, &v.UpdatedAt) == nil {
+		if rows.Scan(&v.ID, &v.Name, &v.Status, &v.DefaultCost, &v.OpenMode, &v.ReferrerMode, &v.ReferrerDomain, &v.PageObfuscate, &v.StatsKeepPlain, &v.RotateEnabled, &v.RotateIntervalHours, &v.RotateCount, &v.RetainEnabled, &v.LoginUserID, &v.CreatedAt, &v.UpdatedAt) == nil {
 			items = append(items, v)
 		}
 	}
@@ -300,7 +331,7 @@ func (h *Handler) getChannel(c *gin.Context) {
 		return
 	}
 	var v channel
-	err := h.db.QueryRow(c, `SELECT id,name,status,default_cost::text,created_at,updated_at FROM fx_channels WHERE id=$1`, id).Scan(&v.ID, &v.Name, &v.Status, &v.DefaultCost, &v.CreatedAt, &v.UpdatedAt)
+	err := h.db.QueryRow(c, `SELECT id,name,status,default_cost::text,open_mode,referrer_mode,referrer_domain,page_obfuscate,stats_keep_plain,rotate_enabled,rotate_interval_hours,rotate_count,retain_enabled,login_user_id,created_at,updated_at FROM fx_channels WHERE id=$1`, id).Scan(&v.ID, &v.Name, &v.Status, &v.DefaultCost, &v.OpenMode, &v.ReferrerMode, &v.ReferrerDomain, &v.PageObfuscate, &v.StatsKeepPlain, &v.RotateEnabled, &v.RotateIntervalHours, &v.RotateCount, &v.RetainEnabled, &v.LoginUserID, &v.CreatedAt, &v.UpdatedAt)
 	if notFound(c, err) {
 		return
 	}
@@ -315,7 +346,32 @@ func (h *Handler) updateChannel(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	tag, err := h.db.Exec(c, `UPDATE fx_channels SET name=$2,default_cost=$3::numeric,updated_at=now()WHERE id=$1`, id, strings.TrimSpace(in.Name), in.DefaultCost)
+	openMode, referrerMode := in.OpenMode, in.ReferrerMode
+	if openMode == "" {
+		openMode = "iframe"
+	}
+	if referrerMode == "" {
+		referrerMode = "pass"
+	}
+	if referrerMode == "fixed" && strings.TrimSpace(in.ReferrerDomain) == "" {
+		c.JSON(400, gin.H{"code": "REFERRER_DOMAIN_REQUIRED"})
+		return
+	}
+	keepPlain, retain := true, true
+	if in.StatsKeepPlain != nil {
+		keepPlain = *in.StatsKeepPlain
+	}
+	if in.RetainEnabled != nil {
+		retain = *in.RetainEnabled
+	}
+	interval, count := in.RotateIntervalHours, in.RotateCount
+	if interval < 1 {
+		interval = 24
+	}
+	if count < 1 {
+		count = 1
+	}
+	tag, err := h.db.Exec(c, `UPDATE fx_channels SET name=$2,default_cost=$3::numeric,open_mode=$4,referrer_mode=$5,referrer_domain=$6,page_obfuscate=$7,stats_keep_plain=$8,rotate_enabled=$9,rotate_interval_hours=$10,rotate_count=$11,retain_enabled=$12,updated_at=now()WHERE id=$1`, id, strings.TrimSpace(in.Name), in.DefaultCost, openMode, referrerMode, in.ReferrerDomain, in.PageObfuscate, keepPlain, in.RotateEnabled, interval, count, retain)
 	if dbExec(c, tag, err) {
 		return
 	}
@@ -630,7 +686,7 @@ func (h *Handler) healthLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			rows, err := h.db.Query(ctx, `SELECT id,target_url FROM fx_destinations WHERE status IN('active','unhealthy') ORDER BY last_health_at NULLS FIRST LIMIT 500`)
+			rows, err := h.db.Query(ctx, `SELECT id,target_url FROM fx_customer_links WHERE status IN('active','unhealthy') ORDER BY last_health_at NULLS FIRST LIMIT 500`)
 			if err != nil {
 				continue
 			}
@@ -638,7 +694,12 @@ func (h *Handler) healthLoop(ctx context.Context) {
 				var id uuid.UUID
 				var target string
 				if rows.Scan(&id, &target) == nil {
-					h.checkDestination(ctx, id, target)
+					note, iframeOK, healthy := probeTarget(ctx, target)
+					status := "active"
+					if !healthy {
+						status = "unhealthy"
+					}
+					_, _ = h.db.Exec(ctx, `UPDATE fx_customer_links SET status=$2,iframe_allowed=$3,health_note=$4,last_health_at=now(),updated_at=now() WHERE id=$1 AND status IN('active','unhealthy')`, id, status, iframeOK, note)
 				}
 			}
 			rows.Close()

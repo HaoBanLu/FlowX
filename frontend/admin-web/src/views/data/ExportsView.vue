@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onDeactivated, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../../api/client'
 import type { ExportTask } from '../../api/types'
@@ -7,18 +7,25 @@ import PageHeader from '../../components/PageHeader.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { formatTime } from '../../utils/format'
 import { displayLabel } from '../../utils/display'
+const props = defineProps<{ type: 'clicks' | 'visits' }>()
 defineOptions({ name: 'ExportsView' })
 const items = ref<ExportTask[]>([]),
   busy = ref(false),
   status = ref('')
-const visible = computed(() => items.value.filter((x) => !status.value || x.status === status.value))
+const visible = computed(() =>
+  items.value.filter(
+    (x) =>
+      (x.type === props.type || x.type === 'clicks' || x.type === 'visits') &&
+      (!status.value || x.status === status.value)
+  )
+)
 async function load() {
   items.value = (await api.get('/exports')).data.data || []
 }
-async function create(type: 'clicks' | 'conversions') {
+async function create() {
   busy.value = true
   try {
-    await api.post('/exports', { type })
+    await api.post('/exports', { type: props.type })
     ElMessage.success('导出任务已创建')
     await load()
   } finally {
@@ -34,19 +41,27 @@ async function download(v: ExportTask) {
   a.click()
   URL.revokeObjectURL(u)
 }
-onMounted(load)
+let pollTimer: ReturnType<typeof setInterval> | undefined
+function syncPoll() {
+  clearInterval(pollTimer)
+  if (items.value.some((x) => x.status === 'queued' || x.status === 'running'))
+    pollTimer = setInterval(load, 10_000)
+}
+onActivated(() => {
+  void load().then(syncPoll)
+})
+onDeactivated(() => clearInterval(pollTimer))
 </script>
 <template>
   <div>
-    <PageHeader title="导出任务" description="异步生成点击与转化数据文件"
+    <PageHeader
+      title="访问导出"
+      description="异步生成访问明细 CSV；有排队或执行中的任务时每 10 秒自动刷新列表"
       ><el-select v-model="status" clearable placeholder="全部状态" style="width: 140px"
         ><el-option label="执行中" value="running" /><el-option label="成功" value="succeeded" /><el-option
           label="失败"
           value="failed" /></el-select
-      ><el-button :loading="busy" @click="create('clicks')">导出点击</el-button
-      ><el-button :loading="busy" type="primary" @click="create('conversions')"
-        >导出转化</el-button
-      ></PageHeader
+      ><el-button :loading="busy" type="primary" @click="create">导出访问</el-button></PageHeader
     ><el-card class="page-card"
       ><el-table :data="visible"
         ><el-table-column label="数据类型" width="130"

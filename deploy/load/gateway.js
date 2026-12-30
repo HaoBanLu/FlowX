@@ -8,6 +8,6 @@ export const options = {
   discardResponseBodies: true,
 };
 export default function () {
-  const res = http.get(`${__ENV.FLOWX_TARGET}?sub1=load-${__VU}`, { redirects: 0, headers: { 'User-Agent': 'FlowX-k6/1.0', Referer: 'https://load.test/' } });
-  check(res, { 'redirected or capped safely': r => r.status === 302 || r.status === 429 });
+  const res = http.get(`${__ENV.FLOWX_TARGET}`, { redirects: 0, headers: { 'User-Agent': 'FlowX-k6/1.0', Referer: 'https://load.test/' } });
+  check(res, { 'opened or retained safely': r => r.status === 200 || r.status === 302 });
 }

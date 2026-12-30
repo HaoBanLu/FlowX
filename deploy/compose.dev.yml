@@ -56,6 +56,7 @@ services:
       FLOWX_VALKEY_ADDR: valkey:6379
       FLOWX_KAFKA_BROKERS: kafka:9092
       FLOWX_PRIVACY_SALT: ${FLOWX_PRIVACY_SALT}
+      FLOWX_PROBE_TOKEN: ${FLOWX_PROBE_TOKEN:-}
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
@@ -125,6 +126,7 @@ services:
     image: nginx:1.29-alpine
     ports:
       - "${FLOWX_HTTP_PORT:-8080}:80"
+      - "${FLOWX_TRAFFIC_PORT:-8088}:81"
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on: [control-api, traffic-gateway, admin-web]

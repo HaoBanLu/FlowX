@@ -57,7 +57,7 @@ func riskPage(c *gin.Context) (int, int) {
 
 func (h *Handler) listRiskEvents(c *gin.Context) {
 	page, size := riskPage(c)
-	channel, offer, reason := c.Query("channel_id"), c.Query("offer_id"), c.Query("reason")
+	channel := c.Query("channel_id")
 	minRisk, _ := strconv.Atoi(c.DefaultQuery("min_risk", "70"))
 	if minRisk < 0 || minRisk > 100 {
 		minRisk = 70
@@ -74,12 +74,12 @@ func (h *Handler) listRiskEvents(c *gin.Context) {
 		from = to.Add(-7 * 24 * time.Hour)
 	}
 	var total uint64
-	err := h.ch.QueryRowContext(c, `SELECT count() FROM click_events WHERE event_time>=? AND event_time<? AND risk_score>=? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR has(risk_reasons,?))`, from, to, minRisk, channel, channel, offer, offer, reason, reason).Scan(&total)
+	err := h.ch.QueryRowContext(c, `SELECT count() FROM visit_events WHERE event_time>=? AND event_time<? AND risk_score>=? AND (?='' OR channel_id=toUUIDOrZero(?))`, from, to, minRisk, channel, channel).Scan(&total)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"code": "ANALYTICS_ERROR"})
 		return
 	}
-	rows, err := h.ch.QueryContext(c, `SELECT event_time,click_id,channel_id,offer_id,link_id,anonymous_subject_id,device_type,browser,risk_score,risk_reasons FROM click_events WHERE event_time>=? AND event_time<? AND risk_score>=? AND (?='' OR channel_id=toUUIDOrZero(?)) AND (?='' OR offer_id=toUUIDOrZero(?)) AND (?='' OR has(risk_reasons,?)) ORDER BY event_time DESC LIMIT ? OFFSET ?`, from, to, minRisk, channel, channel, offer, offer, reason, reason, size, (page-1)*size)
+	rows, err := h.ch.QueryContext(c, `SELECT event_time,visit_id,channel_id,customer_id,link_id,anonymous_subject_id,device_type,browser,risk_score FROM visit_events WHERE event_time>=? AND event_time<? AND risk_score>=? AND (?='' OR channel_id=toUUIDOrZero(?)) ORDER BY event_time DESC LIMIT ? OFFSET ?`, from, to, minRisk, channel, channel, size, (page-1)*size)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"code": "ANALYTICS_ERROR"})
 		return
@@ -92,10 +92,9 @@ func (h *Handler) listRiskEvents(c *gin.Context) {
 		var clickID, channelID, offerID, linkID uuid.UUID
 		var subject, device, browser string
 		var score uint8
-		var reasons []string
-		if rows.Scan(&at, &clickID, &channelID, &offerID, &linkID, &subject, &device, &browser, &score, &reasons) == nil {
+		if rows.Scan(&at, &clickID, &channelID, &offerID, &linkID, &subject, &device, &browser, &score) == nil {
 			clickIDs = append(clickIDs, clickID)
-			items = append(items, gin.H{"occurred_at": at, "click_id": clickID, "channel_id": channelID, "offer_id": offerID, "link_id": linkID, "subject_id": subject, "device": device, "browser": browser, "risk_score": score, "risk_reasons": reasons})
+			items = append(items, gin.H{"occurred_at": at, "click_id": clickID, "channel_id": channelID, "offer_id": offerID, "link_id": linkID, "subject_id": subject, "device": device, "browser": browser, "risk_score": score, "risk_reasons": []string{}})
 		}
 	}
 	reviews := map[uuid.UUID]gin.H{}

@@ -58,14 +58,14 @@ func (w *Worker) Run(ctx context.Context) error {
 		if len(records) == 0 {
 			continue
 		}
-		valid := make([]events.TrafficDecision, 0, len(records))
+		valid := make([]events.VisitEvent, 0, len(records))
 		conversions := make([]events.Conversion, 0)
 		postbacks := make([]events.Postback, 0)
 		dlqFailed := false
 		for _, r := range records {
 			if r.Topic == "traffic.events.v1" {
-				var ev events.TrafficDecision
-				if json.Unmarshal(r.Value, &ev) == nil && ev.SchemaVersion == events.SchemaVersion && validTraffic(ev) {
+				var ev events.VisitEvent
+				if json.Unmarshal(r.Value, &ev) == nil && ev.SchemaVersion == events.SchemaVersion && validVisit(ev) {
 					valid = append(valid, ev)
 				} else if err := w.deadLetter(ctx, r, "invalid traffic event"); err != nil {
 					slog.Error("dead letter publish failed", "error", err)
@@ -120,14 +120,14 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	return ctx.Err()
 }
-func validTraffic(e events.TrafficDecision) bool {
-	ids := []string{e.EventID, e.RequestID, e.ClickID, e.ChannelID, e.OfferID, e.LinkID, e.DestinationID}
+func validVisit(e events.VisitEvent) bool {
+	ids := []string{e.EventID, e.RequestID, e.VisitID, e.ChannelID, e.LinkID, e.CustomerID, e.CustomerLinkID}
 	for _, id := range ids {
 		if _, err := uuid.Parse(id); err != nil {
 			return false
 		}
 	}
-	return !e.OccurredAt.IsZero()
+	return !e.OccurredAt.IsZero() && len(e.SubjectID) == 32 && len(e.SessionID) == 32 && len(e.IPHash) == 32
 }
 func validConversion(e events.Conversion) bool {
 	ids := []string{e.EventID, e.ConversionID, e.ClickID, e.AdvertiserID, e.ChannelID, e.OfferID}
@@ -176,39 +176,26 @@ func (w *Worker) insertPostbacks(ctx context.Context, items []events.Postback) e
 	}
 	return b.Send()
 }
-func (w *Worker) insert(ctx context.Context, items []events.TrafficDecision) error {
-	batch, err := w.ch.PrepareBatch(ctx, `INSERT INTO click_events(event_id,event_time,received_at,request_id,click_id,channel_id,offer_id,link_id,destination_id,source_click_id,anonymous_subject_id,session_id,ip_hash,ip_ciphertext,country,province,city,asn,isp,network_type,device_type,os,browser,referer_domain,sub1,sub2,sub3,sub4,sub5,risk_score,risk_reasons,revenue,cost,config_version,redirect_status,latency_ms)`)
-	if err != nil {
-		return err
-	}
-	attr, err := w.ch.PrepareBatch(ctx, `INSERT INTO click_attribution_index(click_id,event_time,channel_id,offer_id,link_id,destination_id,source_click_id,anonymous_subject_id,config_version,event_id)`)
+func (w *Worker) insert(ctx context.Context, items []events.VisitEvent) error {
+	batch, err := w.ch.PrepareBatch(ctx, `INSERT INTO visit_events(event_id,event_time,received_at,request_id,visit_id,channel_id,link_id,customer_id,customer_link_id,anonymous_subject_id,session_id,ip_hash,device_type,os,browser,referer_domain,host,path,open_mode,visit_kind,ip_seq,overflow,billed_ip,risk_score,revenue,cost,latency_ms)`)
 	if err != nil {
 		return err
 	}
 	for _, e := range items {
-		eventID := uuid.MustParse(e.EventID)
-		clickID := uuid.MustParse(e.ClickID)
-		channelID := uuid.MustParse(e.ChannelID)
-		offerID := uuid.MustParse(e.OfferID)
-		linkID := uuid.MustParse(e.LinkID)
-		destinationID := uuid.MustParse(e.DestinationID)
-		requestID := uuid.MustParse(e.RequestID)
 		revenue, _ := decimal.NewFromString(e.Revenue)
 		cost, _ := decimal.NewFromString(e.Cost)
-		if err = batch.Append(eventID, e.OccurredAt, e.ReceivedAt, requestID, clickID, channelID, offerID, linkID, destinationID, "", e.SubjectID, e.SessionID, e.IPHash, "", e.Country, "", "", uint32(0), "", "", e.Device, e.OS, e.Browser, e.RefererDomain, e.SubIDs[0], e.SubIDs[1], e.SubIDs[2], e.SubIDs[3], e.SubIDs[4], e.RiskScore, e.RiskReasons, revenue, cost, uint32(e.ConfigVersion), uint16(e.RedirectStatus), uint32(e.LatencyMS)); err != nil {
+		overflow, billed := uint8(0), uint8(0)
+		if e.Overflow {
+			overflow = 1
+		}
+		if e.BilledIP {
+			billed = 1
+		}
+		if err = batch.Append(uuid.MustParse(e.EventID), e.OccurredAt, e.ReceivedAt, uuid.MustParse(e.RequestID), uuid.MustParse(e.VisitID), uuid.MustParse(e.ChannelID), uuid.MustParse(e.LinkID), uuid.MustParse(e.CustomerID), uuid.MustParse(e.CustomerLinkID), e.SubjectID, e.SessionID, e.IPHash, e.Device, e.OS, e.Browser, e.RefererDomain, e.Host, e.Path, e.OpenMode, e.VisitKind, uint16(e.IPSeq), overflow, billed, e.RiskScore, revenue, cost, uint32(e.LatencyMS)); err != nil {
 			return err
 		}
-		if err = attr.Append(clickID, e.OccurredAt, channelID, offerID, linkID, destinationID, "", e.SubjectID, uint32(e.ConfigVersion), eventID); err != nil {
-			return err
-		}
 	}
-	if err = batch.Send(); err != nil {
-		return err
-	}
-	if err = attr.Send(); err != nil {
-		return err
-	}
-	return w.insertDecisionAudit(ctx, items)
+	return batch.Send()
 }
 
 func (w *Worker) insertDecisionAudit(ctx context.Context, items []events.TrafficDecision) error {

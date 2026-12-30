@@ -6,7 +6,7 @@ import { api } from '../api/client'
 import type { ReportOverview, TrendPoint } from '../api/types'
 import PageHeader from '../components/PageHeader.vue'
 import TrendChart from '../components/TrendChart.vue'
-import { formatMoney, formatNumber, formatPercent } from '../utils/format'
+import { formatMoney, formatNumber } from '../utils/format'
 defineOptions({ name: 'DashboardView' })
 const overview = ref<Partial<ReportOverview>>({}),
   points = ref<TrendPoint[]>([]),
@@ -21,78 +21,99 @@ const dependencyNames: Record<string, string> = {
   valkey: '高速缓存'
 }
 const alertItems = computed(() => [
-  { label: '域名端点异常', value: alerts.value.domain_errors || 0, path: '/distribution/domains' },
-  { label: '推广地址异常', value: alerts.value.destination_errors || 0, path: '/alliance/destinations' },
-  { label: '回传失败', value: alerts.value.postback_failures || 0, path: '/alliance/postbacks' },
+  { label: '入口域名异常', value: alerts.value.domain_errors || 0, path: '/distribution/domains' },
+  {
+    label: '客户链接异常',
+    value: alerts.value.destination_errors || 0,
+    path: '/distribution/customer-links'
+  },
+  { label: 'Telegram 失败', value: alerts.value.postback_failures || 0, path: '/system/telegram' },
   { label: '批量任务失败', value: alerts.value.job_failures || 0, path: '/distribution/jobs' }
 ])
-const cards = computed(() => [
+type DashCard = {
+  label: string
+  value: string
+  icon: string
+  color: string
+  to: { path: string; query?: Record<string, string> }
+}
+const cards = computed((): DashCard[] => [
   {
-    label: '点击',
-    value: formatNumber(overview.value.clicks),
+    label: '入口 PV',
+    value: formatNumber(overview.value.pv || overview.value.clicks),
     icon: 'ep:mouse',
     color: '#5d5fef',
-    path: '/data/clicks'
+    to: { path: '/distribution/clicks' }
   },
   {
     label: '独立访客',
     value: formatNumber(overview.value.unique_visitors),
     icon: 'ep:user',
     color: '#4389f7',
-    path: '/data/clicks'
+    to: { path: '/distribution/clicks' }
   },
   {
-    label: '转化',
-    value: formatNumber(overview.value.conversions),
-    icon: 'ep:circle-check',
+    label: '独立 IP',
+    value: formatNumber(overview.value.unique_ips),
+    icon: 'ep:monitor',
     color: '#34b27b',
-    path: '/data/conversions'
+    to: { path: '/distribution/clicks' }
   },
   {
-    label: '利润',
-    value: formatMoney(overview.value.profit),
-    icon: 'ep:wallet',
+    label: '计费 IP',
+    value: formatNumber(overview.value.billed_ips),
+    icon: 'ep:coin',
     color: '#f59e0b',
-    path: '/data/reports'
+    to: { path: '/distribution/reports' }
   },
   {
-    label: '收入',
+    label: '溢出打开',
+    value: formatNumber(overview.value.overflow),
+    icon: 'ep:sort',
+    color: '#f97316',
+    to: { path: '/distribution/clicks', query: { overflow: '1' } }
+  },
+  {
+    label: '预估收入',
     value: formatMoney(overview.value.revenue),
     icon: 'ep:money',
     color: '#10a7a0',
-    path: '/data/reports'
+    to: { path: '/distribution/reports' }
   },
   {
-    label: '成本',
+    label: '渠道成本',
     value: formatMoney(overview.value.cost),
     icon: 'ep:price-tag',
     color: '#ef5b5b',
-    path: '/data/reports'
+    to: { path: '/distribution/reports' }
   },
   {
-    label: '转化率',
-    value: formatPercent(overview.value.cvr),
-    icon: 'ep:data-line',
+    label: '毛利',
+    value: formatMoney(overview.value.profit),
+    icon: 'ep:wallet',
     color: '#8b5cf6',
-    path: '/data/reports'
+    to: { path: '/distribution/reports' }
   },
   {
-    label: '投资回报率',
-    value: formatPercent(overview.value.roi),
-    icon: 'ep:trend-charts',
+    label: '留存访问',
+    value: formatNumber(overview.value.retain_visits),
+    icon: 'ep:refresh',
     color: '#ec4899',
-    path: '/data/reports'
+    to: { path: '/distribution/clicks', query: { visit_kind: 'retain' } }
   }
 ])
+function openCard(card: DashCard) {
+  router.push(card.to)
+}
 const labels = computed(() =>
   points.value.map((item) =>
     new Date(item.bucket).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
   )
 )
 const series = computed(() => [
-  { name: '点击', data: points.value.map((item) => Number(item.clicks || 0)) },
-  { name: '转化', data: points.value.map((item) => Number(item.conversions || 0)) },
-  { name: '利润', data: points.value.map((item) => Number(item.profit || 0)) }
+  { name: '入口 PV', data: points.value.map((item) => Number(item.clicks || 0)) },
+  { name: '独立访客', data: points.value.map((item) => Number(item.unique_visitors || 0)) },
+  { name: '毛利', data: points.value.map((item) => Number(item.profit || 0)) }
 ])
 async function load() {
   loading.value = true
@@ -115,7 +136,9 @@ onActivated(load)
 </script>
 <template>
   <div v-loading="loading">
-    <PageHeader title="工作台" description="最近 24 小时运营概览"
+    <PageHeader
+      title="工作台"
+      description="同一 IP 可产生多次入口 PV，按客户单价与 N 次配额高价优先分配，溢出计入对应客户"
       ><el-button @click="load"><Icon icon="ep:refresh" /> 刷新</el-button></PageHeader
     >
     <div class="metric-grid">
@@ -125,8 +148,8 @@ onActivated(load)
         class="metric-card"
         role="button"
         tabindex="0"
-        @click="router.push(card.path)"
-        @keyup.enter="router.push(card.path)"
+        @click="openCard(card)"
+        @keyup.enter="openCard(card)"
         ><div class="metric-icon" :style="{ color: card.color, background: `${card.color}16` }">
           <Icon :icon="card.icon" />
         </div>
@@ -139,7 +162,7 @@ onActivated(load)
     <el-row :gutter="18"
       ><el-col :xs="24" :lg="17"
         ><el-card class="page-card"
-          ><template #header><strong>运营趋势</strong></template
+          ><template #header><strong>转发趋势</strong></template
           ><TrendChart :labels="labels" :series="series" /></el-card></el-col
       ><el-col :xs="24" :lg="7"
         ><el-card class="page-card health-card"
@@ -171,11 +194,21 @@ onActivated(load)
             <span>{{ item.label }}</span><strong :class="{ danger: item.value > 0 }">{{ item.value }}</strong>
           </div>
           <el-divider />
-          <div class="summary-row actionable" role="button" tabindex="0" @click="router.push('/risk/events')">
-            <span>高风险点击</span><strong>{{ formatNumber(overview.risk_clicks) }}</strong>
+          <div
+            class="summary-row actionable"
+            role="button"
+            tabindex="0"
+            @click="router.push({ path: '/distribution/clicks', query: { min_risk: '70' } })"
+          >
+            <span>高风险访问</span><strong>{{ formatNumber(overview.risk_clicks) }}</strong>
           </div>
-          <div class="summary-row">
-            <span>每次点击收益</span><strong>{{ formatMoney(overview.epc) }}</strong>
+          <div
+            class="summary-row actionable"
+            role="button"
+            tabindex="0"
+            @click="router.push({ path: '/distribution/clicks', query: { overflow: '1' } })"
+          >
+            <span>溢出次数</span><strong>{{ formatNumber(overview.overflow) }}</strong>
           </div></el-card
         ></el-col
       ></el-row

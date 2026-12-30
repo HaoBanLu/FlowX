@@ -91,7 +91,13 @@ func (h *Handler) updateLink(c *gin.Context) {
 	h.log(c, "link.update", "tracking_link", id)
 	ok(c, gin.H{"id": id})
 }
-func (h *Handler) RegisterRead(r *gin.RouterGroup) { r.GET("/links", h.listLinks) }
+func (h *Handler) RegisterRead(r *gin.RouterGroup) {
+	r.GET("/promo-links", h.listPromoLinks)
+	r.GET("/channels", h.listChannels)
+	r.GET("/customers", h.listCustomers)
+	r.GET("/dashboard/alerts", h.dashboardAlerts)
+	r.GET("/system/status", h.systemStatus)
+}
 func (h *Handler) downloadJob(c *gin.Context) {
 	id, yes := pathID(c)
 	if !yes {
